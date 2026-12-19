@@ -1,0 +1,63 @@
+# Wendeblatt
+
+**Guided two-pass duplex scanning for single-sided ADF scanners on macOS, with
+direct upload to [Paperless-ngx](https://docs.paperless-ngx.com/).**
+
+> **Status:** Concept phase. No usable software yet. See [`PLAN.md`](PLAN.md) for
+> the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for progress.
+
+*Wendeblatt* is German for "turn-over sheet". The project language is English.
+
+## The problem
+
+Many affordable scanners (for example the Epson EcoTank ET-3750) have an
+automatic document feeder (ADF) that scans only one side of each sheet. Scanning a
+double-sided stack today means two runs and manual re-sorting of the pages before
+the result can be filed.
+
+## What Wendeblatt will do
+
+1. **Pass 1:** scan all front sides through the ADF.
+2. **Flip:** the app tells you how many pages it saw and how to flip the stack.
+3. **Pass 2:** scan all back sides.
+4. **Check & merge:** verify that front and back counts match, interleave the
+   pages (back sides arrive in reverse order) and show a preview where you can
+   rotate, delete or reorder pages.
+5. **Upload:** send one PDF to Paperless-ngx via its REST API, with optional title,
+   correspondent, document type, tags and date.
+
+Planned properties:
+
+- Scanner access via eSCL/AirScan (network), with a mock scanner for tests.
+- Paperless API token stored only in the macOS Keychain; HTTPS by default,
+  custom root CA supported.
+- Scriptable CLI (`wendeblatt`) with `--json` output and defined exit codes.
+- Launcher integration for [Raycast](https://www.raycast.com/) and
+  [Tinycast](https://github.com/abue-ammar/tinycast) through one shared set of
+  Script Commands.
+- No cloud, no accounts, no telemetry. Temporary scan files are deleted after use.
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) | Functional and technical specification |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records |
+| [`docs/reviews/`](docs/reviews/) | Concept and code review reports |
+| [`PLAN.md`](PLAN.md) | Implementation plan, phases and review gates |
+| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
+
+## Requirements (planned)
+
+- macOS (Apple Silicon or Intel)
+- A scanner with eSCL/AirScan support and an ADF
+- A Paperless-ngx instance (for upload; local PDF export works without it)
+
+## Building
+
+Not yet available. The project will be a Rust workspace; build instructions follow
+with the first release (`v0.1`).
+
+## License
+
+[MIT](LICENSE)

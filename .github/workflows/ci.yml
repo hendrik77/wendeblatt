@@ -37,7 +37,18 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
       - name: Check the macOS target
+        # ring compiles C, which cannot cross-compile here; this only type-checks.
+        env:
+          CC_aarch64_apple_darwin: "true"
+          AR_aarch64_apple_darwin: "true"
         run: cargo check --workspace --locked --target aarch64-apple-darwin
+      - name: Release binary has no test secret store
+        run: |
+          cargo build --release --locked -p wendeblatt-cli
+          if strings target/release/wendeblatt | grep -q WENDEBLATT_TEST_SECRET; then
+            echo "the release binary contains the test secret store" >&2
+            exit 1
+          fi
       - name: Dependency policy (advisories, licences, bans, sources)
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:

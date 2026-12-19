@@ -27,11 +27,13 @@
 )]
 
 pub mod blank;
+pub mod config;
 pub mod error;
 pub mod interleave;
 pub mod jpeg;
 pub mod limits;
 pub mod secret;
+pub mod session;
 
 pub use error::{Error, ExitCode, Result};
 pub use limits::Limits;

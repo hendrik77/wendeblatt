@@ -203,9 +203,12 @@ pub(crate) enum SessionCommand {
 pub(crate) struct ExportArgs {
     #[command(flatten)]
     pub session: SessionOpt,
-    /// Output file.
+    /// Output file. It is created with mode 0600 (the document is confidential).
     #[arg(short, long)]
     pub output: std::path::PathBuf,
+    /// Replace the output file if it exists.
+    #[arg(long)]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]

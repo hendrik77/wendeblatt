@@ -492,7 +492,7 @@ wendeblatt [--json] [-v|--verbose] [--version] [--help]
 ├── session resolve [--session <id>] (--accept-default | --missing-back <list> | --unpaired-back <list> | --no-back)
 │          [--trailing-blank <keep|drop>]
 ├── session purge [--session <id> | --all | --expired]
-├── export [--session <id>] -o <file.pdf>
+├── export [--session <id>] -o <file.pdf> [--force]
 ├── send   [--session <id>] [--server <name>] [--title <t>] [--created <date>]
 │          [--correspondent <id|name>] [--document-type <id|name>] [--tag <id|name>]... [--no-wait]
 ├── server add <name> --url <url> [--ca-file <pem>] | list | set-token <name> | test <name> | remove <name>
@@ -653,6 +653,10 @@ Consequences:
 ### 10.4 Local data hygiene
 * Session store as in 6.1; permissions `0700`/`0600`; no iCloud or Time Machine
   inclusion; purge rules as in 6.4.
+* **Exported documents are confidential:** `export -o` creates the file with mode
+  `0600` regardless of the umask (the user may `chmod` it afterwards) and refuses to
+  replace an existing file unless `--force` is given (exit 2); replacement is
+  atomic (temporary file, `fsync`, `rename`). Code review CRV-09.
 * Logs and `--json` never contain tokens, authorization headers, document content
   or foreign file paths.
 * A cached taxonomy (names of correspondents, types, tags) is sensitive metadata:

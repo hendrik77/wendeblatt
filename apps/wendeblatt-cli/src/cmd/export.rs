@@ -22,7 +22,8 @@ pub(crate) fn run(app: &App, args: &ExportArgs) -> CliResult<()> {
         guard.manifest(),
         &app.config.limits,
         &output,
-        false,
+        true,
+        args.force,
     )?;
     app.out.success(
         json!({

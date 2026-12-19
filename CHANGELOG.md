@@ -99,6 +99,9 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   characters replaced, length capped) before it reaches a message
   (`wendeblatt_core::text::printable`), so a rogue device cannot set the terminal
   title or inject escape sequences.
+- Code review CRV-09: `export -o` now creates the PDF with mode 0600 (it was the
+  umask, typically 0644) and refuses to replace an existing file unless `--force` is
+  given (exit 2). Spec 9.1 and 10.4 amended.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

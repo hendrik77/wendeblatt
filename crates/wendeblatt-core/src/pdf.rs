@@ -419,16 +419,19 @@ pub fn write_layout_pdf<W: Write>(
 
 /// Exports a merged session to `output`, atomically (temporary file in the same
 /// directory, `fsync`, rename). With `private` the file gets mode `0600`,
-/// otherwise the process umask applies.
+/// otherwise the process umask applies. An existing `output` (also a symlink) is
+/// refused unless `overwrite` is set; it is then replaced atomically.
 ///
 /// # Errors
-/// See [`write_session_pdf`]; the output file is not created on error.
+/// [`Error::Usage`] if `output` exists and `overwrite` is false; otherwise see
+/// [`write_session_pdf`]. The output file is not created or changed on error.
 pub fn export_session_pdf(
     session_dir: &Path,
     manifest: &Manifest,
     limits: &Limits,
     output: &Path,
     private: bool,
+    overwrite: bool,
 ) -> Result<PdfSummary> {
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -438,6 +441,12 @@ pub fn export_session_pdf(
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| Error::Usage("invalid output file name".into()))?;
+    if !overwrite && fs::symlink_metadata(output).is_ok() {
+        return Err(Error::Usage(format!(
+            "{} already exists; use --force to replace it",
+            output.display()
+        )));
+    }
     let mut rnd = [0u8; 6];
     getrandom::fill(&mut rnd)
         .map_err(|e| Error::storage("reading OS randomness", io::Error::other(e.to_string())))?;

@@ -102,7 +102,8 @@ fn full_duplex_session_exports_pages_in_order() {
 
     let out = d.path().join("out.pdf");
     let summary =
-        pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false).unwrap();
+        pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false, true)
+            .unwrap();
     assert_eq!(summary.pages, 10);
     // The reported size is the size of the finished file (page tree, catalog and
     // cross-reference table included).
@@ -151,13 +152,13 @@ fn mismatch_blocks_export_until_resolved() {
     scan(&mut g, PassNo::One, 0, 5, &[]);
     scan(&mut g, PassNo::Two, 20, 4, &[]);
     let out = d.path().join("x.pdf");
-    let err = pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false)
+    let err = pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false, true)
         .unwrap_err();
     assert_eq!(err.exit_code(), ExitCode::PageMismatch);
     assert!(!out.exists(), "no output file on error");
     g.resolve(&Resolution::AcceptDefault, now()).unwrap();
-    let s =
-        pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false).unwrap();
+    let s = pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false, true)
+        .unwrap();
     assert_eq!(s.pages, 9);
     // Persisted: a fresh load sees the resolution.
     let reloaded = store.load(&g.manifest().id).unwrap();
@@ -174,7 +175,8 @@ fn no_back_exports_simplex() {
     g.abort_pass_before_first_page(PassNo::Two, now()).unwrap();
     g.resolve(&Resolution::NoBack, now()).unwrap();
     let out = d.path().join("simplex.pdf");
-    let s = pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, true).unwrap();
+    let s = pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, true, true)
+        .unwrap();
     assert_eq!(s.pages, 3);
     assert_eq!(mode_of(&out), 0o600);
 }

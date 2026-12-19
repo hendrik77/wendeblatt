@@ -787,8 +787,9 @@ fn purge_removes_sessions_and_export_refuses_incomplete_ones() {
     assert_eq!(v["purged"], serde_json::json!([]));
 }
 
+/// CRV-09: the exported document is confidential: mode 0600, no silent overwrite.
 #[test]
-fn the_exported_pdf_is_written_atomically_and_not_private() {
+fn the_exported_pdf_is_written_atomically_and_private() {
     use std::os::unix::fs::PermissionsExt;
     let env = Env::new(vec![JobScript::numbered(&[1, 3])]);
     assert_eq!(env.code(&["scan", "start", "--profile", "simplex"]), 0);
@@ -801,15 +802,30 @@ fn the_exported_pdf_is_written_atomically_and_not_private() {
         .permissions()
         .mode()
         & 0o777;
-    assert_ne!(
-        mode & 0o044,
-        0,
-        "a user-chosen path follows the umask, not 0600: {mode:o}"
-    );
+    assert_eq!(mode, 0o600, "exports are private by default: {mode:o}");
     let leftovers: Vec<_> = std::fs::read_dir(env.dir.path())
         .unwrap()
         .filter_map(Result::ok)
         .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn export_refuses_to_overwrite_without_force() {
+    let env = Env::new(vec![JobScript::numbered(&[1, 3])]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "simplex"]), 0);
+    let out = env.out_pdf();
+    std::fs::write(&out, b"precious").unwrap();
+    let (code, v) = env.json(&["export", "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 2, "{v}");
+    assert!(
+        v["error"]["message"].as_str().unwrap().contains("--force"),
+        "{v}"
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), b"precious", "untouched");
+    // --force replaces it (atomically, with mode 0600).
+    let (code, v) = env.json(&["export", "-o", out.to_str().unwrap(), "--force"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(pdf_tags(&out), vec![1, 3]);
 }

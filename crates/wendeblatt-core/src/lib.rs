@@ -27,6 +27,7 @@
 )]
 
 pub mod error;
+pub mod interleave;
 pub mod limits;
 pub mod secret;
 

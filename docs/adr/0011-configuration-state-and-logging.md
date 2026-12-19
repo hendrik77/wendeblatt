@@ -37,6 +37,19 @@ cache and retry queue) and no log location or rotation.
    Linux is not a supported runtime platform for scanning in v1.0.
 6. `wendeblatt config path` prints all of the above paths.
 
+## Implementation notes (v0.1 part B, 2026-12-19)
+* **`WENDEBLATT_CONFIG`** (full path of the config file) overrides the config
+  location, next to `WENDEBLATT_HOME` for the store root. Both exist for tests and
+  development. With `WENDEBLATT_HOME` set, the log directory is `<root>/logs`; the
+  taxonomy cache is always `<root>/taxonomy`. `config path` prints the resolved
+  paths and does not create anything.
+* A **missing config file** is an empty configuration (`profile list` is empty,
+  `session list` works); an invalid one is exit 60 (`config path` still works).
+* **Logging:** `tracing` events go to stderr only with `-v` (info), `-vv` (debug) or
+  `-vvv` (trace); the default is silent. Log files with rotation in the log directory
+  are **v0.2**. Logs contain session IDs and counts, never document content, titles,
+  scanner response bodies or foreign paths.
+
 ## Consequences
 ### Positive
 * A single documented place for every kind of local data; easy to audit.

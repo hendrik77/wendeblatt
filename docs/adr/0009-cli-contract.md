@@ -81,6 +81,31 @@ doctor) without specifying them.
    above are the public contract from v1.0. A contract test (AC-25) exercises
    every code.
 
+## Implementation notes (v0.1 part B, 2026-12-19)
+* **Deferred commands** (`scanner`, `send`, `server`, `doctor`, `session check` and
+  `--send`) are in the grammar and exit **1** (`internal`) with "... is not available
+  in v0.1". The specification names no code for this; a dedicated code would have to
+  be added to the stable table, which was not worth it for a transitional state.
+* **`--detach`:** the parent re-executes the binary with the hidden subcommand
+  `__worker` in its own process group and waits for one handshake line on a pipe: a
+  `ready` object once the scanner accepted the job (the pass is `running`), or the
+  usual error envelope. Exit 10, 11, 13, 14, 60 and 53 are therefore synchronous
+  also with `--detach`. After the handshake the worker is silent; its result is in the
+  manifest (`last_error`), read by `scan status` and `scan wait`. The confirmation
+  prompt for restarting a complete pass runs in the parent.
+* **`scan wait`** exits with the code recorded by the worker (12, 15, 11, ...) and the
+  error envelope when the pass did not complete.
+* **`scan cancel`** signals the PID found in the session `lock` file with SIGTERM and
+  waits up to 30 s for the pass to leave `running`. If nothing runs it reports
+  `cancelled: false`.
+* **Failed first pass:** a session that `scan start` created and that holds no page
+  is removed again after any failure except a cancel (a cancel with no page keeps it, as
+  the user asked for it to stay intact), so a failed start never leaves an active
+  session that would make `--session` mandatory.
+* **`session purge`** needs one of `--session`, `--all` or `--expired`.
+* Usage errors found by the argument parser are exit 2 and, with `--json`, the
+  standard envelope on stdout.
+
 ## Consequences
 ### Positive
 * Launchers and scripts can branch on exit codes and parse JSON reliably.

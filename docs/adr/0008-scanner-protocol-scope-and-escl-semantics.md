@@ -67,6 +67,43 @@ device certificate. mDNS does not cross Tailscale.
 8. **Test doubles:** the mock scanner is a real in-process HTTP eSCL server with
    scripted faults ([ADR 0013](0013-test-strategy.md)).
 
+## Implementation notes (v0.1 part B, 2026-12-19)
+Choices made while implementing the client in `wendeblatt-scanner::escl`; none
+changes a decision above.
+
+* **Transport:** `ureq` 3 without any TLS feature. `http://` only; an `https://`
+  scanner URL is refused with exit 60 until trust-on-first-use pinning (decision 3)
+  is built in v0.2, together with `rustls`. Redirects are never followed and the
+  environment proxy is ignored (a scanner is a local device). The same-origin check
+  of the job `Location` compares scheme, host and port.
+* **Decision table:** implemented as the pure function `decide_end` and tested row by
+  row. Two clarifications: `Completed` + `ScannerAdfEmpty` with **zero** pages is
+  exit 11, like the "not listed" row (a pass cannot be "clean" without a page);
+  `JobState` values `PendingHeld` and `Stopped` are treated like `Pending`, any other
+  unknown `JobState` is a fault. Device-supplied state names are filtered to
+  alphanumerics and 48 characters before they reach a message.
+* **`503` on `NextDocument`** is retried every 500 ms within the page timeout (90 s);
+  after the timeout it is exit 13 if no page has arrived yet, otherwise exit 12.
+  `503` at job creation is retried 3 times with a doubling backoff from 500 ms, then
+  exit 13. `409` at creation reads `ScannerStatus`: `ScannerAdfEmpty` is exit 11,
+  anything else (or an unreadable status) is exit 13.
+* **Capabilities:** resolutions come from `DiscreteResolutions` or from a
+  `ResolutionRange` (standard values inside the range and step). Colour modes map
+  to `color`, `greyscale`, `bw`. Parameters not advertised are refused with exit 60
+  **before** a job is created. A scanner without `Adf` is refused the same way.
+* **B/W:** a profile with `color_mode = "bw"` requests `Grayscale8` and the
+  greyscale JPEG goes into the PDF unchanged; client-side thresholding needs the
+  raw-image path of the PDF pipeline and is **v0.2**. The CLI prints a note.
+* **`paper_size`:** the session manifest snapshot (Appendix A.2) has no paper size,
+  so both passes use the ADF maximum region. Honouring `a4`, `letter` and `legal`
+  needs a manifest field and is **v0.2**.
+* **Plain `http://` to public addresses** (open item above): no guard in v0.1; the
+  decision is moved to v0.2 together with discovery.
+* **Mock scanner:** `wendeblatt-scanner::mock` (cargo feature `mock`, off for release
+  builds) is the HTTP-level server of ADR 0013. Pages are generated JPEGs whose
+  **width is `100 + page number`**, so the page order of an exported PDF can be
+  verified from the image XObjects.
+
 ## Consequences
 ### Positive
 * A jam can no longer look like a clean pass.

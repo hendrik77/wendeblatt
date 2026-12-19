@@ -8,6 +8,43 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ## [Unreleased]
 
 ### Added
+- `wendeblatt-scanner`: blocking eSCL client (`escl`) on `ureq` without TLS, with a
+  hardened `quick-xml` parser (no DOCTYPE or custom entities, size, depth and node
+  caps), a capability model that validates the requested resolution, colour mode
+  and region, the `ScanSettings` builder, the `NextDocument` loop, the end-of-pass
+  decision table of ADR 0008 (404/410 then `ScannerStatus` with `JobState` and
+  `AdfState`), `503` retry with bounded backoff, `409` handling, same-origin job
+  `Location` and `DELETE` cancel through a thread-safe `CancelHandle`. A
+  `ScannerDiscovery` trait is the seam for mDNS in v0.2.
+- `wendeblatt-scanner` feature `mock`: an in-process HTTP eSCL server with scripted
+  jobs (n pages, jam at page k, busy, 404 vs 410, job not listed after the end,
+  malformed or oversized XML, slow pages, cancel) and generated numbered JPEG pages;
+  `cargo run -p wendeblatt-scanner --features mock --example mock-escl` runs it
+  standalone.
+- `wendeblatt` CLI commands: `profile list|show`, `scan start|pass2|status|wait|cancel`
+  (blocking by default, `--detach` runs a background worker), `session
+  list|show|resolve|purge`, `export -o file.pdf`, `config path`; `--json` with
+  `schema_version`, logs on stderr with `-v`; exit codes of spec 9.3. SIGINT and
+  SIGTERM cancel the scanner job and end the pass with exit 15, pages kept.
+- `WENDEBLATT_CONFIG` overrides the config file path (tests, development).
+- Integration tests: AC-1, AC-2, AC-3, AC-17, AC-23, restarts, scanner busy and
+  unreachable, rogue scanner, cancel, killed worker, `--detach` with `scan wait`,
+  and exact JSON field sets for every command; client tests for every row of the
+  decision table.
+- ADR implementation notes: 0008 (client, B/W and `paper_size` limits), 0009
+  (`--detach`, deferred commands, `scan wait`), 0011 (paths, logging); specification
+  v1.5.
+
+### Fixed
+- `wendeblatt-core`: `PdfSummary.bytes` now is the size of the finished PDF (it
+  excluded the page tree, catalog and cross-reference table).
+
+### Known limitations (v0.2)
+- Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.
+- Black-and-white profiles are scanned as 8-bit greyscale; `paper_size` is not
+  honoured yet (the ADF maximum region is used); no mDNS discovery; no log files.
+- Not tested on a real scanner.
+
 - English specification (`docs/SPECIFICATION.md`), translated from the German
   draft v1.2.
 - ADR 0001 (build instead of existing tools), ADR 0002 (Rust as core language),
@@ -52,6 +89,8 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   SHA), Dependabot for cargo and GitHub Actions, `CONTRIBUTING.md`.
 
 ### Changed
+- Commands of v0.2 (`scanner`, `send`, `server`, `doctor`, `session check`, `--send`)
+  are part of the command tree and exit 1 with "not available in v0.1".
 - Specification raised to version 1.4: one running pass per scanner instead of one
   active session per scanner (DR-06); `session check` defaults to the single
   `uploaded` session (DR-05); `session resolve` gains `--no-back` and

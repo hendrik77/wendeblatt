@@ -40,11 +40,36 @@ Workspace layout:
 | `crates/wendeblatt-paperless` | Paperless-ngx client (v0.2) |
 | `apps/wendeblatt-cli` | the `wendeblatt` binary |
 
+### The mock scanner
+
+`wendeblatt-scanner` has a cargo feature `mock`: a real in-process HTTP eSCL server
+(`wendeblatt_scanner::mock`) with scripted jobs (n pages, jam at page k, `503` busy,
+`404` versus `410` at the end, job not listed, malformed or oversized XML, slow pages,
+cancel). The CLI integration tests (`apps/wendeblatt-cli/tests/`) use it together with
+a temporary `WENDEBLATT_HOME` and `WENDEBLATT_CONFIG`; `cargo test --workspace` enables
+the feature through the CLI's dev-dependency. The pages are JPEGs with a visible number
+whose **width is `100 + number`**, which is how the tests verify the page order of an
+exported PDF.
+
+Run it by hand against the CLI (it prints the URL to put into the config):
+
+```sh
+cargo run -p wendeblatt-scanner --features mock --example mock-escl -- --pages 5
+#   --back-pages M   back pass with M pages (0 = empty feeder)
+#   --jam-at K       first back pass jams before page K
+#   --page-delay MS  time per page (default 300), --port P, --root PATH
+```
+
+The jobs cycle: front pass, back pass (reverse order), front pass, and so on. The
+README has a complete walk-through.
+
 ### Session store location in tests
 
 The store root comes from `WENDEBLATT_HOME` (an absolute path), otherwise from the
 platform cache directory (spec 6.1). Tests should pass an explicit temporary path to
-`SessionStore::open` instead of touching the environment.
+`SessionStore::open` instead of touching the environment. The CLI additionally reads
+`WENDEBLATT_CONFIG` (full path of the config file); the integration tests set both
+for each test process.
 
 ## Code rules
 

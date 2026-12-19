@@ -1,7 +1,7 @@
 # Wendeblatt – Implementation Plan
 
 **Status:** Binding – gate G1 passed on 2026-12-19 (all recommendations accepted)
-**Last updated:** 2026-12-19 (v0.1 part A: core, workspace and CI done; part B: eSCL client, mock scanner, CLI commands)
+**Last updated:** 2026-12-19 (v0.1 complete: core, eSCL client, mock scanner, CLI; owner review before v0.2)
 
 This plan turns [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) into releases.
 Its phase order follows the recommendations of the
@@ -61,6 +61,26 @@ No work beyond the spec/ADR update starts before G1 is passed.
      (decision needed before v0.3, not before v0.1).
 
 ### v0.1 – Core and CLI against the mock scanner
+
+**Status: implemented (2026-12-19).** The acceptance criteria listed below are
+covered by automated tests against the mock scanner. Known gaps carried to v0.2:
+HTTPS scanners (certificate pinning), mDNS discovery, client-side B/W thresholding,
+`paper_size` (not in the manifest snapshot yet), log files, and everything of the
+Paperless and Keychain scope. Implementation notes:
+[ADR 0008](docs/adr/0008-scanner-protocol-scope-and-escl-semantics.md),
+[ADR 0009](docs/adr/0009-cli-contract.md),
+[ADR 0011](docs/adr/0011-configuration-state-and-logging.md).
+
+| Item | Status | Where |
+| --- | --- | --- |
+| Workspace, CI, deny, toolchain, SECURITY, CONTRIBUTING | done (part A) | repository root |
+| `wendeblatt-core` (interleaving, session store, PDF, blank marking, config) | done (part A) | `crates/wendeblatt-core` |
+| eSCL client incl. the ADR 0008 decision table | done | `crates/wendeblatt-scanner/src/escl` |
+| HTTP-level mock eSCL server with scripted faults | done | `crates/wendeblatt-scanner/src/mock` |
+| CLI: `profile`, `scan`, `session`, `export`, `config path`, `--json`, exit codes | done | `apps/wendeblatt-cli` |
+| AC-1, AC-2, AC-3, AC-17, AC-23 as integration tests | done | `apps/wendeblatt-cli/tests/acceptance.rs` |
+| JSON contract tests per command (A.8) | done | `apps/wendeblatt-cli/tests/json_contract.rs` |
+| Owner review of the v0.1 results (review gate) | **open** | before v0.2 starts |
 
 - Cargo workspace, CI (Linux + macOS), `cargo deny` policy, `rust-toolchain.toml`,
   MSRV, `SECURITY.md`, `CONTRIBUTING.md`.

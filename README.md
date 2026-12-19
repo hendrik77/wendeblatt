@@ -3,9 +3,10 @@
 **Guided two-pass duplex scanning for single-sided ADF scanners on macOS, with
 direct upload to [Paperless-ngx](https://docs.paperless-ngx.com/).**
 
-> **Status:** v0.1 in progress. The core library (duplex interleaving, session
-> store, PDF assembly) is implemented and tested; the scanner client and the CLI
-> commands follow. There is no usable scanning software yet. See
+> **Status:** v0.1 (feature complete, owner review pending). The core library,
+> the eSCL client, a mock scanner and the CLI work end to end **against the mock
+> scanner**: scan two passes, resolve mismatches, export one PDF. Nothing has been
+> tested on a real scanner yet (v0.2), and there is no Paperless upload yet. See
 > [`PLAN.md`](PLAN.md) for the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for
 > progress.
 
@@ -67,15 +68,53 @@ Planned properties:
 A Rust workspace (edition 2024, MSRV 1.89):
 
 ```sh
-cargo build --workspace
+cargo build --release -p wendeblatt-cli     # target/release/wendeblatt
 cargo test --workspace
 ```
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full set of checks (format, clippy,
-`cargo deny`, `cargo audit`, macOS target). The `wendeblatt` binary
-(`apps/wendeblatt-cli`) is a skeleton until v0.1 part B; the session store location
-can be overridden with `WENDEBLATT_HOME` (an absolute path, for tests and
-development).
+`cargo deny`, `cargo audit`, macOS target).
+
+## Quick start with the mock scanner
+
+No scanner needed. In one terminal start the mock eSCL scanner (3 sheets, so 3 front
+and 3 back pages; it prints its URL):
+
+```sh
+cargo run -p wendeblatt-scanner --features mock --example mock-escl -- --pages 3
+# Mock eSCL scanner listening on http://127.0.0.1:PORT/eSCL
+```
+
+In another terminal, with a throw-away store and config (`WENDEBLATT_HOME` and
+`WENDEBLATT_CONFIG` are for tests and development):
+
+```sh
+export WENDEBLATT_HOME=$(mktemp -d) WENDEBLATT_CONFIG=$(mktemp -d)/config.toml
+cat > "$WENDEBLATT_CONFIG" <<'TOML'
+schema_version = 1
+[[scanners]]
+name = "mock"
+url = "http://127.0.0.1:PORT/eSCL"      # the URL printed by the mock
+[[profiles]]
+slug = "demo"
+scanner = "mock"
+TOML
+
+cargo build -p wendeblatt-cli
+W=target/debug/wendeblatt
+$W scan start --profile demo     # pass 1: the front sides
+$W scan pass2                    # "flip the stack", pass 2: the back sides
+$W export -o out.pdf             # 6 pages, interleaved in the right order
+```
+
+The mock numbers its pages 1 to 6 in the image, so you can open `out.pdf` and check
+the order. Try the failure paths too: restart the mock with `--back-pages 2` (the
+last sheet has no back: `export` exits 20, then `session resolve --accept-default`),
+or `--jam-at 2` (`scan pass2` exits 12, run it again), and add `--json` to any
+command. `wendeblatt --help` lists all commands; `wendeblatt config path` prints where
+everything lives. On a real scanner, use `http://<scanner-ip>/eSCL` (or the tailnet
+name) as `url` and run the flow the same way; the real-device behaviour is checked in
+v0.2.
 
 ## License
 

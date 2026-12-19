@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.4 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
+**Version:** 1.5 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, universal binary (Apple Silicon and Intel)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -512,6 +512,13 @@ Rules:
   `--trailing-blank` stores the decision for policy `ask` (Appendix A.7).
 * `scan start --session <id>` restarts pass 1 of an interrupted session; restart and
   `--force` rules for all passes are in Appendix A.5.
+* `session purge` needs exactly one of `--session`, `--all`, `--expired` (no default
+  session rule: discarding must be explicit).
+* `scan wait` returns 0 when the pass completed; if the last pass failed or was
+  cancelled it exits with that pass's code (12, 15, 11, ...) and the error envelope.
+* Commands and flags of later releases (`scanner`, `send`, `server`, `doctor`,
+  `session check`, `--send`) are part of the grammar from v0.1 and exit with 1
+  (`internal`) and the message "... is not available in v0.1".
 
 ### 9.2 Output
 * `--json`: exactly one JSON object on stdout per command; logs and prompts on
@@ -628,9 +635,15 @@ reporting: [`SECURITY.md`](../SECURITY.md).
 | Logs | `~/Library/Logs/Wendeblatt/` (rotated) | `$XDG_STATE_HOME/wendeblatt/logs/` |
 | Keychain service | `io.github.hendrik77.wendeblatt` | not applicable (in-memory store) |
 
-`config.toml` is TOML with a top-level `schema_version`. `-v` sends logs to stderr.
-Unknown future `schema_version` values are refused (exit 60). `wendeblatt config
-path` prints all paths.
+`config.toml` is TOML with a top-level `schema_version`. `-v` sends logs to stderr
+(`-v` info, `-vv` debug, `-vvv` trace). Unknown future `schema_version` values are
+refused (exit 60). A missing config file is an empty configuration. `wendeblatt
+config path` prints all paths.
+
+Overrides for tests and development: `WENDEBLATT_HOME` sets the store root (and, if
+set, the log directory becomes `<root>/logs`); `WENDEBLATT_CONFIG` sets the full path of
+the config file. Both must be absolute paths in practice (`WENDEBLATT_HOME` is
+checked) and are printed by `config path`.
 
 ### 10.6 Supply chain (CR-29)
 * Locked dependencies (`Cargo.lock`, builds with `--locked`); `cargo deny`
@@ -805,6 +818,7 @@ context: 10.3, ADR 0014.
 | 1.2 | 2026-12 | German draft translated to English: first complete specification, status "Draft (concept review pending)". Notation changed to $N_F$/$N_B$. |
 | 1.3 | 2026-12-19 | Revised after the concept review (CR-01 to CR-46), all recommendations accepted at gate G1. Added: session model and lifecycle, retention, exact mismatch alignment and AC-2 sequence, trailing-blank policy, eSCL end-of-pass semantics, Paperless API details, CLI tree and exit-code table, JSON `schema_version` rule, config/log locations, TLS and network context (local network and Tailscale), threat-model reference, PDF pipeline, i18n and accessibility, minimum macOS 14, Paperless-ngx 2.x. Scope reduced to the revised MoSCoW (socket, extension, history, retry queue, split, flatbed, consume folder, profile import/export deferred; URL scheme Should; local PDF export Must). Acceptance criteria rewritten and extended (AC-15 to AC-25). Roadmap aligned with `PLAN.md`. Blank-page marking promoted to Must so that AC-4 and the trailing-blank policy map to a Must. |
 | 1.4 | 2026-12-19 | v0.1 data contracts (Appendix A): session ID and manifest, state machines, locking, restart rules, `session resolve --no-back` (AC-17 reachable), trailing-blank scope, JSON shapes per v0.1 command, eSCL fallback without job info; one running pass per scanner instead of one active session (DR-03 to DR-10, DR-12). |
+| 1.5 | 2026-12-19 | v0.1 implementation notes: `WENDEBLATT_CONFIG` override, `-v` levels, empty config when the file is missing, `session purge` needs an explicit selector, `scan wait` exit codes, deferred commands exit 1; scanner transport is plain HTTP only until v0.2 (`https://` scanner URLs exit 60), B/W is requested as greyscale, `paper_size` is not yet honoured (ADR 0008 and 0009 implementation notes). |
 
 ---
 

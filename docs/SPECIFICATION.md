@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.3 (v1.0 scope, revised after the concept review)
+**Version:** 1.4 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, universal binary (Apple Silicon and Intel)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -279,7 +279,10 @@ With `reverse` off and $N_F=5$, $N_B=4$, default: $[F_1,B_1,F_2,B_2,F_3,B_3,F_4,
 ### 5.4 Trailing blank back and blank marking
 An odd-page document ends with a sheet whose back is blank but is scanned in
 pass 2. The profile policy `trailing_blank_back` applies only to the back page of
-the **last sheet in $D$** and only if blank detection flags it:
+the **last sheet $T$ of the alignment, if that sheet is paired** (in neither $M$
+nor $P$), and only if blank detection flags it. A surplus back (AC-16) and the
+default 5/4 case (last sheet has no back) are never affected. Exact rules and the
+order of exit 20 before exit 21: Appendix A.7.
 * `ask` (default): the GUI marks it and asks; a headless `send` stops with
   exit code 21.
 * `keep`: keep it, marked.
@@ -294,12 +297,16 @@ $B$, as a per-page `/Rotate` entry in the PDF. Pixel data is not re-encoded
 (section 11). Interactive rotations in the preview add to it.
 
 ### 5.6 Special cases and limits
-* **$N_B = 0$:** not an error. The session stays open with pass 1 complete; the
-  tool offers pass 2 or a simplex export $D = F$.
+* **$N_B = 0$:** not an error. `scan pass2` on an empty feeder exits with 11 and
+  leaves the session `open` with pass 2 `pending`. The user then runs pass 2 again
+  or declares "no back pass" with `session resolve --no-back`, which stores
+  $M = \{1..N_F\}$ (`source = user`) and allows a simplex export $D = F$
+  (Appendix A.6).
 * **$N_F = 0$:** pass 2 is refused (exit code 53).
-* **Interrupted pass:** restarting a pass discards that pass's partial pages after
-  confirmation (`--force` on the CLI). Resume/append is Deferred, as is
-  re-scanning one page at position $k$ (CR-42).
+* **Interrupted pass:** restarting an `interrupted` pass discards its partial pages
+  without a flag. Restarting a `complete` pass needs confirmation (`--force` on the
+  CLI; exit 53 without TTY and flag). Rules in Appendix A.5. Resume/append is
+  Deferred, as is re-scanning one page at position $k$ (CR-42).
 * **Test requirement:** all cases above, including `reverse` off, both
   alignments, $N_B = 0$ and $n = 1$, are covered by unit tests plus property
   tests: $|D| = N_F + N_B$ minus dropped blanks; every input page appears exactly
@@ -317,8 +324,10 @@ CR-18, CR-21).
 * Location: `~/Library/Caches/io.github.hendrik77.wendeblatt/sessions/<id>/`
   (Linux: `$XDG_CACHE_HOME/io.github.hendrik77.wendeblatt/sessions/<id>/`).
 * Contents: `manifest.json` (state, passes, alignment, labels, flags, Paperless
-  task ID; never a token), page files `pass1/NNNN.jpg`, `pass2/NNNN.jpg`, a
-  `lock` file. Directories `0700`, files `0600`, backup-exclusion attribute set.
+  task ID; never a token; schema in Appendix A.2), page files `pass1/NNNN.jpg`,
+  `pass2/NNNN.jpg`, a `lock` file. Session IDs are ULIDs (Appendix A.1).
+* The root can be overridden with the environment variable `WENDEBLATT_HOME` (tests,
+  development); the CLI documents it in `config path`. Directories `0700`, files `0600`, backup-exclusion attribute set.
   No document title or correspondent is stored beyond what the user entered for
   the pending upload.
 * The manifest is replaced atomically (write temp file, `fsync`, `rename`).
@@ -335,27 +344,30 @@ CR-18, CR-21).
   pass `interrupted`, keeps the pages and exits with code 15. If the worker is
   killed outright, the OS releases the lock; the next command detects "state says
   running, lock is free", marks the pass `interrupted` and removes the stale lock.
-* At most one running pass per session and one active session per scanner.
+* At most one running pass per session and **one running pass per scanner**
+  (not one active session: a leftover `open` session does not block a new one).
   A second `scan start` on a busy scanner fails with code 13 (also for a
-  scanner-reported `503`).
+  scanner-reported `503`). Lock paths and rules: Appendix A.4.
 * The configuration file is replaced atomically and guarded by a lock.
 
 ### 6.3 Default-session rule
 `--session <id>` is optional on `pass2`, `status`, `wait`, `cancel`, `resolve`,
 `export`, `send`. If omitted, the **single active session** is used (active =
-not yet `uploaded`, `confirmed` or `purged`). None: exit code 50. More than one:
-exit code 51, listing the candidates.
+`open` or `merged`). None: exit code 50. More than one: exit code 51, listing the
+candidates. **Exception:** `session check` defaults to the single `uploaded`
+session (Appendix A.3).
 
 ### 6.4 Lifecycle and retention
 
 | State | Meaning | Leaves state when |
 | :--- | :--- | :--- |
-| `open` | pass 1 and/or pass 2 pages are being collected or are complete; alignment not final | alignment resolved or not needed → `merged` |
-| `merged` | alignment fixed, PDF buildable or built | upload accepted by Paperless → `uploaded` |
+| `open` | pass 1 and/or pass 2 pages are being collected or are complete; alignment not final | alignment resolved or not needed → `merged` (automatic after the last pass completes, or by `session resolve`) |
+| `merged` | alignment fixed, PDF buildable or built | upload accepted by Paperless → `uploaded`; restarting a pass → `open` |
 | `uploaded` | Paperless returned a task ID, result pending | task `SUCCESS` → `confirmed` |
 | `confirmed` | task `SUCCESS` | purged immediately |
 | `purged` | all session files removed | terminal |
 
+* Full per-pass and per-session transition tables: Appendix A.3.
 * A session is purged **only** after task `SUCCESS` or an explicit discard
   (`session purge`), or when it expires. A task `FAILURE` or a network error
   returns the session to `merged` with the error recorded; the local PDF stays
@@ -405,8 +417,9 @@ Decisions: [ADR 0008](adr/0008-scanner-protocol-scope-and-escl-semantics.md)
    `pwg:JobState` is `Completed` **and** `scan:AdfState` is `ScannerAdfEmpty`.
    `Aborted` or `Canceled`, or `ScannerAdfJam`, `ScannerAdfMispick`,
    `ScannerAdfHatchOpen`, end the pass with an error (exit 12); the pages already
-   received are kept. (Exact state names to be checked against the eSCL
-   specification and ET-3750 traces in Phase 0.)
+   received are kept. If the job is no longer listed in `ScannerStatus`, the fallback of Appendix A.9
+   applies. (Exact state names to be checked against the eSCL specification and
+   ET-3750 traces in Phase 0.)
 5. Cancel: `DELETE {job}`.
 
 ### 7.3 Capability-driven parameters
@@ -474,7 +487,8 @@ wendeblatt [--json] [-v|--verbose] [--version] [--help]
 ├── scan wait   [--session <id>]
 ├── scan cancel [--session <id>]
 ├── session list | show [--session <id>] | check [--session <id>]
-├── session resolve [--session <id>] (--accept-default | --missing-back <list> | --unpaired-back <list>)
+├── session resolve [--session <id>] (--accept-default | --missing-back <list> | --unpaired-back <list> | --no-back)
+│          [--trailing-blank <keep|drop>]
 ├── session purge [--session <id> | --all | --expired]
 ├── export [--session <id>] -o <file.pdf>
 ├── send   [--session <id>] [--server <name>] [--title <t>] [--created <date>]
@@ -489,15 +503,22 @@ Rules:
   `server set-token` with `--token-stdin`). Never from arguments or environment.
 * **There is no flag to allow plain `http://`.** The opt-in is the per-server key
   `allow_insecure_http = true` in `config.toml`, edited by hand (ADR 0010).
-  `server add` with an `http://` URL refuses and prints this hint.
+  `server add` with an `http://` URL refuses with exit code 31 and prints this
+  hint. A changed certificate fingerprint of a pinned scanner also exits with 31
+  (DR-13).
 * `--missing-back` and `--unpaired-back` take a comma-separated list of sheet
   numbers (the set $M$ or $P$ of section 5.3).
-* `scan start --session <id>` restarts pass 1 of an interrupted session.
+* `--no-back` declares that the document has no back pass ($N_B = 0$, Appendix A.6).
+  `--trailing-blank` stores the decision for policy `ask` (Appendix A.7).
+* `scan start --session <id>` restarts pass 1 of an interrupted session; restart and
+  `--force` rules for all passes are in Appendix A.5.
 
 ### 9.2 Output
 * `--json`: exactly one JSON object on stdout per command; logs and prompts on
   stderr. Every object contains `"schema_version": 1`, `"ok": true|false` and, on
   failure, `"error": {"code": "<string>", "exit_code": <int>, "message": "…"}`.
+* Fields per command: Appendix A.8. `error.details` is an optional object with
+  structured data (for example the candidate IDs of exit 51).
 * Additive changes keep `schema_version`; removing or retyping a field increments
   it and the CLI major version. Output never contains tokens, authorization
   headers, document content or foreign file paths. Document titles are not logged.
@@ -700,13 +721,13 @@ mock servers of ADR 0013; hardware runs use the real scanner.
 | **AC-14** | FR-7 | Script Commands in Raycast from a fresh install with no shell environment | Run unchanged; binary found by path probing; no Node required. Tinycast run is a best-effort check recorded in ADR 0003, not release-blocking |
 | **AC-15** | FR-3 | 5 fronts, 4 backs, user sets $M=\{2\}$ | PDF is $[F_1,B_4,F_2,F_3,B_3,F_4,B_2,F_5,B_1]$ |
 | **AC-16** | FR-3 | 3 fronts, 4 backs (default) | PDF is $[F_1,B_4,F_2,B_3,F_3,B_2,B_1]$; surplus back present, marked, not dropped |
-| **AC-17** | FR-3 | $N_B = 0$ | No error; session stays open; simplex export and pass-2 retry offered |
+| **AC-17** | FR-3 | $N_B = 0$: pass 2 on an empty feeder, then `session resolve --no-back`, then `export` | `scan pass2` exits 11 and the session stays `open` with pass 2 `pending` (retry possible); after `--no-back` the session is `merged` and `export` writes the simplex PDF $D = F$ |
 | **AC-18** | FR-2 | `reverse` off; `rotate_back_180` on | Order $[F_1,B_1,\dots]$; `/Rotate 180` on back pages; embedded JPEG streams byte-identical to the scanner output |
 | **AC-19** | FR-1 | Mock eSCL faults: `404` after jam; `410` end; `503` at job creation; jam in pass 1 | `404`/`410` plus jam state is an error (exit 12) with pages kept; `503` gives exit 13; a clean end requires `Completed` and `ScannerAdfEmpty` |
 | **AC-20** | FR-5 | Mock Paperless: task `FAILURE`, duplicate, 403, 413, slow task, task timeout | Distinct exit codes 35, 36, 33, 34, 37; session kept; polling bounded |
 | **AC-21** | 10.2 | Server with a CA trusted by the system; per-server PEM; cross-origin or https→http redirect | System-trusted CA works without PEM; PEM trusts only its server; redirects not followed (exit 31) |
 | **AC-22** | 6 | Kill the worker mid-pass; leave a session older than the TTL | Stale lock detected, pass marked `interrupted`; expired session purged at next command |
-| **AC-23** | 6 | Two sessions active; `pass2` without `--session`; second `scan start` on a busy scanner | Exit 51 with candidates; exit 13; no session state corrupted |
+| **AC-23** | 6 | Two sessions active (a leftover `open` session plus a new `scan start`); `pass2` without `--session`; second `scan start` while a pass runs on the same scanner | Exit 51 with candidates; exit 13; no session state corrupted |
 | **AC-24** | 10.8 | 100-page 300 dpi job (mock) | PDF built and uploaded within the memory budget of 10.8 |
 | **AC-25** | 9 | CLI contract test over all commands | Every documented exit code is reachable; every `--json` object has `schema_version`; stdout holds only JSON |
 
@@ -783,3 +804,232 @@ context: 10.3, ADR 0014.
 | :--- | :--- | :--- |
 | 1.2 | 2026-12 | German draft translated to English: first complete specification, status "Draft (concept review pending)". Notation changed to $N_F$/$N_B$. |
 | 1.3 | 2026-12-19 | Revised after the concept review (CR-01 to CR-46), all recommendations accepted at gate G1. Added: session model and lifecycle, retention, exact mismatch alignment and AC-2 sequence, trailing-blank policy, eSCL end-of-pass semantics, Paperless API details, CLI tree and exit-code table, JSON `schema_version` rule, config/log locations, TLS and network context (local network and Tailscale), threat-model reference, PDF pipeline, i18n and accessibility, minimum macOS 14, Paperless-ngx 2.x. Scope reduced to the revised MoSCoW (socket, extension, history, retry queue, split, flatbed, consume folder, profile import/export deferred; URL scheme Should; local PDF export Must). Acceptance criteria rewritten and extended (AC-15 to AC-25). Roadmap aligned with `PLAN.md`. Blank-page marking promoted to Must so that AC-4 and the trailing-blank policy map to a Must. |
+| 1.4 | 2026-12-19 | v0.1 data contracts (Appendix A): session ID and manifest, state machines, locking, restart rules, `session resolve --no-back` (AC-17 reachable), trailing-blank scope, JSON shapes per v0.1 command, eSCL fallback without job info; one running pass per scanner instead of one active session (DR-03 to DR-10, DR-12). |
+
+---
+
+## Appendix A – Data contracts (v0.1)
+
+Normative contracts that the sections above refer to. They close the open items
+DR-03 to DR-10 and DR-12 of the
+[documentation review](reviews/2026-12-19-docs-review.md). Configuration keys are
+in [ADR 0011](adr/0011-configuration-state-and-logging.md) (appendix) and the
+end-of-pass table is in [ADR 0008](adr/0008-scanner-protocol-scope-and-escl-semantics.md).
+
+### A.1 Session identifier
+
+A session ID is a **ULID** written as 26 lowercase Crockford base32 characters
+(`0-9`, `a-z` without `i`, `l`, `o`, `u`): 48 bits of millisecond time, 80 bits of
+randomness. Grammar: `^[0-9a-hjkmnp-tv-z]{26}$`. It names the session directory, so
+every parser (CLI, URL scheme in ADR 0012) must accept exactly this grammar and
+nothing else (no prefixes, no path separators, no upper case). IDs sort by creation
+time.
+
+### A.2 Session manifest
+
+`<session>/manifest.json`, UTF-8 JSON, `0600`, replaced atomically. Timestamps are
+RFC 3339 in UTC. The manifest never contains tokens, titles, correspondents or file
+paths outside the session directory.
+
+```json
+{
+  "manifest_version": 1,
+  "id": "01jf5k8x3c9m2q7r4t6v8w0yzb",
+  "created_at": "2026-12-19T20:15:00Z",
+  "updated_at": "2026-12-19T20:17:42Z",
+  "state": "open",
+  "options": {
+    "profile_slug": "invoice-300",
+    "mode": "duplex",
+    "scanner": "uuid:6d1f0c3e-0000-4000-8000-0123456789ab",
+    "resolution_dpi": 300,
+    "color_mode": "greyscale",
+    "reverse_back_order": true,
+    "rotate_back_180": false,
+    "blank_threshold": 0.005,
+    "trailing_blank_back": "ask"
+  },
+  "passes": {
+    "pass1": {
+      "state": "complete",
+      "started_at": "2026-12-19T20:15:01Z",
+      "finished_at": "2026-12-19T20:16:10Z",
+      "pages": [
+        { "file": "0001.jpg", "bytes": 412331, "width_px": 2480, "height_px": 3508,
+          "blank": false, "ink_fraction": 0.061, "user_rotation": 0, "deleted": false }
+      ]
+    },
+    "pass2": { "state": "pending", "started_at": null, "finished_at": null, "pages": [] }
+  },
+  "alignment": { "state": "pending", "source": null, "missing_back": [], "unpaired_back": [] },
+  "trailing_blank": { "decision": null },
+  "upload": null,
+  "last_error": null
+}
+```
+
+| Field | Type | Meaning |
+| :--- | :--- | :--- |
+| `manifest_version` | integer | Currently `1`. A newer value is refused (exit 53 for a session, never silently migrated). |
+| `id` | string | Session ID (A.1); must equal the directory name. |
+| `created_at`, `updated_at` | string | `updated_at` changes on every write and is the TTL reference (6.4). |
+| `state` | string | Session state: `open`, `merged`, `uploaded`, `confirmed` (A.3). `purged` is never stored: the directory is gone. |
+| `options` | object | **Snapshot** of the profile values the session needs, so editing `config.toml` never changes a running or stored session. `mode` is `duplex` or `simplex`; `scanner` is the scanner key (`uuid:<lowercase uuid>` or `url:<normalised url>`) or `null`; `color_mode` is `color`, `greyscale` or `bw`; `blank_threshold` is the ink fraction (ADR 0011); `trailing_blank_back` is `ask`, `keep` or `drop`. |
+| `passes.pass1`, `passes.pass2` | object | Per-pass record. `pass2` is `null` for a simplex session. `state` is a pass state (A.3); `pages` lists the accepted pages in arrival order. |
+| `passes.*.pages[]` | object | `file` (name in `pass1/` or `pass2/`, `NNNN.jpg`, 1-based, four digits), `bytes`, `width_px`, `height_px`, `blank` (bool, or `null` if not analysed), `ink_fraction` (number or `null`), `user_rotation` (0, 90, 180 or 270, clockwise, added to the automatic 180° of 5.5), `deleted` (bool, user removed the page; labels stay stable, 4 FR-4). |
+| `alignment` | object | `state`: `pending` (duplex, pass 2 not complete), `not_needed` (simplex, or both passes complete with $N_F = N_B$), `unresolved` (both passes complete, $N_F \neq N_B$, nothing stored), `resolved` (5.3 set stored). `source`: `null`, `default-confirmed` or `user`. `missing_back` is $M$ and `unpaired_back` is $P$ as sorted sheet numbers; both `[]` unless `resolved`. |
+| `trailing_blank.decision` | string or null | `null`, `keep` or `drop` (A.7). |
+| `upload` | object or null | Set when the session leaves `merged`: `server` (name), `task_id`, `uploaded_at`. |
+| `last_error` | object or null | `{ "code": "<error.code>", "exit_code": <int>, "at": "<time>" }` of the last failed upload or pass; no free text. |
+
+The page files are `pass1/NNNN.jpg` and `pass2/NNNN.jpg` (scanner JPEG, unmodified),
+the lock file is `lock` (A.4). A page file is created as a temporary file in the same
+directory and renamed after `fsync`, then the manifest is updated; a crash can leave
+a page file the manifest does not list (removed by crash cleanup, 6.4), never the
+reverse.
+
+### A.3 State machines
+
+**Pass states** (`passes.passN.state`): `pending` (never started, or start failed
+before the first page), `running`, `complete`, `interrupted`.
+
+| # | From | To | Caused by | Condition and notes |
+| ---: | :--- | :--- | :--- | :--- |
+| P1 | `pending` | `running` | `scan start` (pass 1) or `scan pass2` | pass 2 needs pass 1 `complete` (else exit 53); a simplex session has no pass 2 (exit 53) |
+| P2 | `interrupted` | `running` | restart: `scan start --session`, `scan pass2` | no flag needed; the partial pages are discarded |
+| P3 | `complete` | `running` | restart with `--force` | discards the pass's pages; session returns to `open` and the alignment is cleared (S3) |
+| P4 | `running` | `complete` | worker: clean end of pass (7.2) | at least one page; the session is then evaluated (S1) |
+| P5 | `running` | `interrupted` | signal (exit 15), fault (exit 12), or stale detection | pages received so far are kept; stale detection: manifest says `running`, session lock is free |
+| P6 | `running` | `pending` | start failed before the first page | exit 10, 11, 13 or 14 at job creation; old pages of a discarded attempt stay discarded |
+| P7 | `running` | any | any other command | refused with exit 52 (the worker holds the lock) |
+
+Restart of `complete` without `--force`: on a TTY a confirmation prompt, without a
+TTY exit 53 (DR-10). Discarding is always confined to the pass being restarted.
+
+**Session states** (`state`):
+
+| # | From | To | Caused by | Condition and notes |
+| ---: | :--- | :--- | :--- | :--- |
+| S0 | (none) | `open` | `scan start` without `--session` | creates the directory and manifest; alignment `pending` (duplex) or `not_needed` once pass 1 completes (simplex) |
+| S1 | `open` | `merged` | automatic after a pass completes | simplex: pass 1 `complete`. Duplex: both passes `complete` and $N_F = N_B$ (alignment `not_needed`) |
+| S2 | `open` | `merged` | `session resolve` | stores the alignment (A.6); also valid in `merged` to replace it |
+| S3 | `merged` | `open` | P3, or a restart of pass 1 or pass 2 | clears the alignment and any `trailing_blank.decision`; `scan pass2` on a `merged` session with a pending or interrupted pass 2 (the `--no-back` case) is such a restart |
+| S4 | `merged` | `uploaded` | `send` | Paperless accepted the file and returned a task ID; `upload` is set |
+| S5 | `uploaded` | `confirmed` | `send` (waiting) or `session check` | task `SUCCESS`; the session is purged immediately (S7) |
+| S6 | `uploaded` | `merged` | `send` or `session check` | task `FAILURE` or upload error; `last_error` set, `upload` cleared |
+| S7 | any | `purged` | `session purge`, S5, TTL expiry (6.4) | removes the directory; terminal |
+
+Rules:
+* **Active** (6.3) means `open` or `merged`.
+* `export` and `send` need `merged`. In `open` they exit 20 if both passes are
+  complete with an unresolved mismatch, and 53 otherwise (for example pass 2 not
+  run; the message points to `scan pass2` or `session resolve --no-back`).
+* `uploaded` sessions are not touched by passes or `resolve` (exit 53).
+* `session check` without `--session` operates on the single `uploaded` session
+  (none: exit 50, several: exit 51); this closes DR-05.
+* The PDF is built on demand by `export` and `send`; it is not part of the state.
+  `send` builds it as `<session>/document.pdf` (`0600`), removed with the session.
+
+### A.4 Locking
+
+All lock files are advisory (`flock`, via `std::fs::File::try_lock`) on local file
+systems; the store must not be on a network volume (ADR 0004).
+
+| Lock | Path | Held by | Rule |
+| :--- | :--- | :--- | :--- |
+| Session lock | `<session>/lock` | a worker for the whole running pass, and any command that changes the session while it runs (`resolve`, `purge`, `export`/`send` building, housekeeping) | exclusive, **non-blocking**; failure is exit 52. While held, the file contains the holder PID (one decimal line), written after the lock was taken, so `scan cancel` can signal exactly the holder |
+| Scanner lock | `<store>/locks/scanner-<h>.lock` | the worker of a running pass | exclusive, non-blocking; failure is exit 13. `<h>` is the first 16 hex digits of SHA-256 of the scanner key (A.2). The file is never deleted (deleting a lock file races with an opener) |
+| Config lock | `<config dir>/config.toml.lock` | any config writer | exclusive, may block briefly (5 s), then exit 60 |
+
+Readers (`status`, `show`, `list`, `wait`) take no lock; the atomic manifest
+replacement gives them a consistent snapshot. **Uniqueness is enforced for running
+passes only** (DR-06): a leftover `open` session does not block `scan start`; it
+creates a second session, so two sessions can be active at once (exit 51 on
+default-session commands, AC-23). `scan start` on a scanner whose lock is held fails
+with exit 13.
+
+### A.5 Restart rules (`--force`)
+
+* `scan start --session <id>` and `scan pass2` on an **`interrupted`** pass restart it
+  without a flag.
+* On a **`complete`** pass they need `--force` (TTY: confirmation prompt instead; no
+  TTY and no `--force`: exit 53).
+* On a **`running`** pass: exit 52. On a **`pending`** pass: start normally.
+* `--force` never overrides a lock or the `uploaded` state.
+* `scan start` without `--session` always creates a new session.
+
+### A.6 `N_B = 0` and the simplex export path
+
+`session resolve --no-back` (new, additive to 9.1) stores the alignment
+$M = \{1..N_F\}$ with `source = "user"`, so that $D = F$ (5.6):
+
+* Allowed when pass 1 is `complete` and pass 2 holds **no pages** (state `pending`, or
+  `interrupted` with zero pages). Otherwise exit 53.
+* `scan pass2` on an empty ADF exits with 11 and leaves pass 2 `pending` (P6): not a
+  failure of the session.
+* After `--no-back` the session is `merged`; `export` and `send` work and AC-17 is
+  reachable. Starting pass 2 later is a restart (S3).
+* A simplex profile has no pass 2 and never needs this.
+
+### A.7 Trailing blank back (DR-09)
+
+The `trailing_blank_back` policy applies to exactly one page: the back of the last
+sheet $T$ of the alignment, **and only if sheet $T$ is paired** (in neither $M$ nor
+$P$) and blank detection flagged that page (`blank = true`). A surplus back (AC-16),
+a sheet without back (default 5/4 case) and unflagged pages are never affected.
+
+* `ask`: `export`/`send` stop with exit 21 until `trailing_blank.decision` is stored
+  with `session resolve --trailing-blank <keep|drop>`.
+* `keep`: the page stays, marked. `drop`: the page is omitted from the PDF; the
+  manifest keeps it (label stable).
+* Order of checks in `export`/`send`: exit 20 (alignment) before exit 21 (anomaly).
+
+### A.8 JSON output of the v0.1 commands (DR-07)
+
+Every object has `schema_version` (1) and `ok`. All fields below are top-level
+fields next to them. `null` means "not applicable"; unknown fields must be ignored
+by consumers. On failure only the envelope of 9.2 is present, and `error.details`
+may carry structured data (for example `{"candidates": ["<id>", …]}` for exit 51).
+
+**Session object** (`session`, used by several commands):
+
+| Field | Type | Meaning |
+| :--- | :--- | :--- |
+| `id` | string | session ID |
+| `state` | string | `open`, `merged`, `uploaded` |
+| `mode` | string | `duplex` or `simplex` |
+| `profile_slug` | string | profile used |
+| `created_at`, `updated_at`, `expires_at` | string | RFC 3339 UTC; `expires_at = updated_at + session_ttl_hours` |
+| `pass1`, `pass2` | object or null | `{ "state": "pending|running|complete|interrupted", "pages": <int> }`; `pass2` is `null` for simplex |
+| `pages_front`, `pages_back` | int | $N_F$, $N_B$ (accepted pages, deleted ones included) |
+| `alignment` | object | `state`, `source`, `missing_back`, `unpaired_back` as in A.2 |
+| `output_pages` | int or null | $\lvert D \rvert$ after dropped pages when the alignment is resolved or not needed, else `null` |
+| `flags` | array of string | any of `blank_pages` (some page flagged), `trailing_blank_pending` (policy `ask`, undecided), `surplus_back` |
+| `next_action` | string | `run_pass1`, `run_pass2`, `wait` (a pass is running), `resolve_alignment`, `resolve_trailing_blank`, `export_or_send`, `check_upload`, `none` |
+
+| Command | Success fields |
+| :--- | :--- |
+| `profile list` | `profiles`: array of `{slug, display_name, mode, resolution_dpi, color_mode, scanner}` |
+| `profile show <slug>` | `profile`: all profile keys of ADR 0011 (no secrets exist there) |
+| `scan start`, `scan pass2` | `session`; `pass` (1 or 2); `detached` (bool; with `--detach` the pass is `running` and returns at once); `exit_reason` (`complete`, `interrupted`, or `null` when detached) |
+| `scan status`, `scan wait` | `session` |
+| `scan cancel` | `session`; `cancelled` (bool, false if nothing was running) |
+| `session list` | `sessions`: array of session objects (all states except purged) |
+| `session show` | `session` |
+| `session resolve` | `session` |
+| `session purge` | `purged`: array of session IDs removed |
+| `export` | `session_id`; `output` (the path given by the user, absolute); `pages` (int); `bytes` (int) |
+| `config path` | `config`, `sessions`, `locks`, `taxonomy_cache`, `logs` (absolute paths) |
+
+`send`, `session check`, `scanner`, `server` and `doctor` objects are defined with the
+commands in v0.2.
+
+### A.9 eSCL end of pass without job information (DR-12)
+
+Summary; the full decision table is in ADR 0008. After `404`/`410` from
+`NextDocument`, `GET ScannerStatus` is read. If the job is **not listed** (many
+devices drop it), the pass is clean only if `AdfState` is `ScannerAdfEmpty` **and**
+at least one page was received. With zero pages and `ScannerAdfEmpty` the result is
+exit 11 (feeder empty). In every other case with missing information (no `AdfState`,
+unknown value, status request failing) the pass ends with exit 12 and the pages are
+kept. State names are re-checked against the ET-3750 traces in Phase 0.

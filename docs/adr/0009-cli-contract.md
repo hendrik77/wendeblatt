@@ -72,7 +72,12 @@ doctor) without specifying them.
 6. **Headless safety:** `export` and `send` never choose a mismatch alignment; they
    exit with 20 until `session resolve` stored one. `send` exits with 21 when an
    unresolved anomaly applies.
-7. **Versioning:** the CLI follows SemVer; commands, exit codes and JSON fields
+7. **JSON per command and v0.1 additions:** the fields of every v0.1 command are in
+   [spec Appendix A.8](../SPECIFICATION.md#appendix-a--data-contracts-v01).
+   `session resolve` gains `--no-back` (declare $N_B = 0, makes AC-17 reachable)
+   and `--trailing-blank <keep|drop>`; `error.details` may carry structured data
+   such as the candidate IDs of exit 51 (DR-03, DR-07, DR-09).
+8. **Versioning:** the CLI follows SemVer; commands, exit codes and JSON fields
    above are the public contract from v1.0. A contract test (AC-25) exercises
    every code.
 

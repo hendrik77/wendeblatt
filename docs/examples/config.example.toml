@@ -1,0 +1,57 @@
+# Wendeblatt configuration - example and reference (ADR 0011, appendix).
+# Location: ~/Library/Application Support/Wendeblatt/config.toml
+#           (Linux: $XDG_CONFIG_HOME/wendeblatt/config.toml), mode 0600.
+# Secrets (Paperless tokens) never go in this file: they live in the Keychain.
+
+schema_version = 1            # required; unknown newer values are refused (exit 60)
+default_server = "home"       # optional; name of a [[servers]] entry
+session_ttl_hours = 24        # optional; 1..168, default 24
+
+# ---- Paperless-ngx servers -------------------------------------------------
+[[servers]]
+name = "home"                              # [a-z0-9][a-z0-9-]{0,31}, unique
+url = "https://paperless.example.ts.net"   # https://, or http:// with the opt-in below
+# ca_file = "/Users/me/ca/home-ca.pem"     # optional PEM root, trusted for this server only
+# allow_insecure_http = false              # only hand edit; for http:// inside a tailnet
+
+[[servers]]
+name = "lan"
+url = "http://100.64.0.12:8000"            # tailnet address
+allow_insecure_http = true                 # explicit opt-in (ADR 0010)
+
+# ---- Scanners (pins for manual URLs and discovered devices) -----------------
+[[scanners]]
+name = "office"                            # [a-z0-9][a-z0-9-]{0,31}, unique
+url = "http://192.168.1.50:80/eSCL"        # base URL incl. root path (TXT "rs")
+uuid = "6d1f0c3e-0000-4000-8000-0123456789ab"   # optional device UUID
+# cert_sha256 = "aa:bb:...:ff"             # optional, _uscans only (trust on first use)
+
+# ---- Scan profiles -----------------------------------------------------------
+[[profiles]]
+slug = "invoice-300"                       # [a-z0-9-]{1,64}, unique, never changes
+display_name = "Invoice 300 dpi grey, duplex"
+scanner = "office"                         # optional; name of a [[scanners]] entry
+server = "home"                            # optional; default server for send
+mode = "duplex"                            # "duplex" | "simplex"
+resolution_dpi = 300                       # must be advertised by the scanner (7.3)
+color_mode = "greyscale"                   # "color" | "greyscale" | "bw"
+paper_size = "adf-max"                     # "adf-max" | "a4" | "letter" | "legal"
+reverse_back_order = true                  # default true
+rotate_back_180 = false                    # default false
+blank_threshold = 0.005                    # ink fraction, 0.0..=0.2, default 0.005
+trailing_blank_back = "ask"                # "ask" | "keep" | "drop"
+default_tags = [3, 7]                      # Paperless tag IDs
+
+[[profiles]]
+slug = "quick-simplex"
+display_name = "Quick simplex 200 dpi"
+mode = "simplex"
+resolution_dpi = 200
+color_mode = "color"
+
+# ---- Safety limits (optional; values shown are the defaults) ----------------
+[limits]
+max_xml_bytes = 1048576                    # eSCL XML response, 1 KiB .. 4 MiB
+max_page_bytes = 67108864                  # one page file, 64 KiB .. 256 MiB
+max_pixels = 150000000                     # pixels per page, 1 Mpx .. 600 Mpx
+max_pages_per_pass = 500                   # 1 .. 2000

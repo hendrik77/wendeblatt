@@ -28,8 +28,11 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
    pass `interrupted`, pages kept (exit 15). After a hard kill the OS drops the
    lock; the next command detects the stale state, marks the pass `interrupted`
    and cleans up.
-4. **Default session:** `--session` is optional. The single active session is used;
-   none gives exit 50, several give exit 51. One active session per scanner.
+4. **Default session:** `--session` is optional. The single active session
+   (`open` or `merged`) is used; none gives exit 50, several give exit 51;
+   `session check` uses the single `uploaded` session. **One running pass per
+   scanner** (scanner lock, exit 13), not one active session: a leftover `open`
+   session never blocks a new `scan start` (DR-05, DR-06).
 5. **Lifecycle:** `open` → `merged` → `uploaded` → `confirmed` → `purged`
    (definitions in spec section 6.4). A session is purged only after the Paperless
    task reports `SUCCESS` or after an explicit `session purge`. **Unfinished
@@ -41,6 +44,13 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
 8. Deletion is `unlink`; confidentiality at rest relies on FileVault.
 9. The non-goal "no persistent database" is reworded to **"no document archive"**.
    Upload history and a retry queue are deferred.
+
+10. **Data contracts (amendment, 2026-12-19):** session ID (ULID), manifest
+    fields and `manifest_version`, per-pass and per-session transition tables,
+    lock files and paths, restart/`--force` rules, the `N_B = 0` path
+    (`session resolve --no-back`) and the trailing-blank scope are specified in
+    [spec Appendix A](../SPECIFICATION.md#appendix-a--data-contracts-v01)
+    (DR-03 to DR-06, DR-09, DR-10). Implementation: `wendeblatt-core::session`.
 
 ## Consequences
 ### Positive

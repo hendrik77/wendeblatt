@@ -32,6 +32,26 @@ device certificate. mDNS does not cross Tailscale.
    `DELETE {job}`. Exact state names and codes are checked against the eSCL
    specification and **recorded ET-3750 traces in Phase 0**, which become test
    fixtures.
+   **Decision table after `404`/`410`** (DR-12; names as recalled from the eSCL
+   specification, to be replaced by ET-3750 traces in Phase 0). `JobState` is read
+   from the job entry in `ScannerStatus`; `AdfState` from `scan:AdfState`:
+
+   | Job entry | `AdfState` | Pages received | Result |
+   | :--- | :--- | :--- | :--- |
+   | `Completed` | `ScannerAdfEmpty` | any | clean end (exit 0) |
+   | `Completed` | other or absent | any | exit 12 (a stuck sheet looks like a short pass) |
+   | `Aborted` or `Canceled` | any | any | exit 12 (a cancel on the device is also 12, DR-14) |
+   | `Processing` or `Pending` | any | any | not an end: retry `NextDocument` within the per-page timeout, then exit 12 |
+   | **not listed** (job already dropped) | `ScannerAdfEmpty` | at least 1 | clean end |
+   | **not listed** | `ScannerAdfEmpty` | 0 | exit 11 (feeder was empty), pass returns to `pending` |
+   | **not listed** | any other value, absent, or status request fails | any | exit 12, pages kept |
+
+   Fault `AdfState` values (all give exit 12): `ScannerAdfJam`,
+   `ScannerAdfMispick`, `ScannerAdfHatchOpen` (also read `ScannerAdfDoorOpen`),
+   `ScannerAdfDuplexPageTooShort`, `ScannerAdfDuplexPageTooLong`,
+   `ScannerAdfMultipickDetected`, and **any value not in the clean set**
+   (`ScannerAdfEmpty`, plus `ScannerAdfLoaded` and `ScannerAdfProcessing` while a job
+   is still running). Unknown means fault, never clean.
 5. **Capability-driven parameters:** the UI and CLI offer only what
    `ScannerCapabilities` advertises for the feeder. B/W is client-side
    thresholding of greyscale. "Auto" paper size is replaced by "ADF maximum";
@@ -59,6 +79,10 @@ device certificate. mDNS does not cross Tailscale.
 * Device quirks may require per-model workarounds; fixtures from one device
   (ET-3750) do not prove behaviour of others.
 * TOFU pinning of self-signed certificates is only as good as the first contact.
+* The pixel cap (150 Mpx) allows a decoded RGB page of about 450 MB, above the
+  300 MB budget. This is why full-page decoding is never done: thumbnails and blank
+  detection use reduced-scale decoding or a single page at a time, and the cap is
+  enforced before any decode (DR-15; see also ADR 0007).
 * v1.0 does not refuse `http://` scanner URLs that point to public addresses; whether
   to add such a guard is **open (decide in v0.1)**.
 

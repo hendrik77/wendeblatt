@@ -31,7 +31,35 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   PDF pipeline, i18n and accessibility, change history, acceptance criteria AC-15
   to AC-25.
 
+- Specification Appendix A "Data contracts (v0.1)": session ID (ULID), session
+  manifest, per-pass and per-session state machines, locking and lock paths,
+  restart and `--force` rules, `session resolve --no-back` (makes AC-17 reachable),
+  trailing-blank scope, JSON output shape of every v0.1 command, eSCL end-of-pass
+  fallback without job information (closes DR-03 to DR-10, DR-12 to DR-15).
+- ADR 0011 appendix: `config.toml` key tables, name and slug grammar, blank
+  threshold definition and limits; commented `docs/examples/config.example.toml`.
+- Cargo workspace with `wendeblatt-core`, `wendeblatt-scanner` (trait only),
+  `wendeblatt-paperless` (skeleton) and the `wendeblatt` CLI (command tree skeleton);
+  `rust-toolchain.toml`, MSRV 1.89, workspace lints (`unsafe_code = "forbid"`,
+  clippy pedantic), `deny.toml`, committed `Cargo.lock`.
+- `wendeblatt-core`: exact duplex interleaving with mismatch alignment and property
+  tests; on-disk session store with checked state machine, advisory locks, atomic
+  manifest writes, TTL purge and crash cleanup; streaming PDF assembly with JPEG
+  passthrough (`pdf-writer`); blank-page marking; `config.toml` model; `Secret`
+  type; error type and exit-code enum matching spec 9.3.
+- CI (`.github/workflows/ci.yml`: Linux fmt, clippy, tests, `cargo deny`, `cargo
+  audit`, macOS target check, MSRV; macOS build and test; actions pinned by commit
+  SHA), Dependabot for cargo and GitHub Actions, `CONTRIBUTING.md`.
+
 ### Changed
+- Specification raised to version 1.4: one running pass per scanner instead of one
+  active session per scanner (DR-06); `session check` defaults to the single
+  `uploaded` session (DR-05); `session resolve` gains `--no-back` and
+  `--trailing-blank`; AC-17 and AC-23 reworded to be reachable.
+- ADR 0007 accepted: `pdf-writer` chosen with evidence (JPEG passthrough, `/Rotate`,
+  streaming memory profile, independent reader validation).
+- Documentation review report: DR-03 to DR-10, DR-12 to DR-15, DR-21 and DR-22
+  marked resolved.
 - Specification raised to version 1.3, status "Accepted (gate G1, 2026-12-19)":
   v1.0 scope reduced (Unix-socket IPC, TypeScript extension, upload history,
   retry queue, split, flatbed, consume-folder export and profile import/export

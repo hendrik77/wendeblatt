@@ -3,8 +3,11 @@
 **Guided two-pass duplex scanning for single-sided ADF scanners on macOS, with
 direct upload to [Paperless-ngx](https://docs.paperless-ngx.com/).**
 
-> **Status:** Concept phase. No usable software yet. See [`PLAN.md`](PLAN.md) for
-> the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for progress.
+> **Status:** v0.1 in progress. The core library (duplex interleaving, session
+> store, PDF assembly) is implemented and tested; the scanner client and the CLI
+> commands follow. There is no usable scanning software yet. See
+> [`PLAN.md`](PLAN.md) for the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for
+> progress.
 
 *Wendeblatt* is German for "turn-over sheet". The project language is English.
 
@@ -49,6 +52,8 @@ Planned properties:
 | [`docs/guides/`](docs/guides/) | Owner guides (Apple Developer ID, signing, notarization) |
 | [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities, supported versions, threat model link |
 | [`PLAN.md`](PLAN.md) | Implementation plan, phases and review gates |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Build, test, lint, commit convention, ADR process |
+| [`docs/examples/config.example.toml`](docs/examples/config.example.toml) | Commented example configuration |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
 
 ## Requirements (planned)
@@ -59,8 +64,18 @@ Planned properties:
 
 ## Building
 
-Not yet available. The project will be a Rust workspace; build instructions follow
-with the first release (`v0.1`).
+A Rust workspace (edition 2024, MSRV 1.89):
+
+```sh
+cargo build --workspace
+cargo test --workspace
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full set of checks (format, clippy,
+`cargo deny`, `cargo audit`, macOS target). The `wendeblatt` binary
+(`apps/wendeblatt-cli`) is a skeleton until v0.1 part B; the session store location
+can be overridden with `WENDEBLATT_HOME` (an absolute path, for tests and
+development).
 
 ## License
 

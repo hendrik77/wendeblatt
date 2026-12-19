@@ -1,7 +1,7 @@
 # Wendeblatt – Implementation Plan
 
 **Status:** Binding – gate G1 passed on 2026-12-19 (all recommendations accepted)
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-19 (v0.1 part A: core, workspace and CI done; part B: eSCL client, mock scanner, CLI commands)
 
 This plan turns [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) into releases.
 Its phase order follows the recommendations of the
@@ -91,7 +91,8 @@ No work beyond the spec/ADR update starts before G1 is passed.
 - Acceptance: AC-1 to AC-3 on hardware, AC-5, AC-7, AC-8, AC-10, AC-11, AC-13, AC-14,
   AC-20, AC-21; completion of AC-6, AC-24, AC-25.
 - **Gate G2:** owner tests the full flow: scan duplex from Raycast → PDF in
-  Paperless.
+  Paperless. At G2 the survey of existing tools in
+  [ADR 0001](docs/adr/0001-build-instead-of-existing-tools.md) is re-run.
 
 ### v0.3 – Mac GUI
 

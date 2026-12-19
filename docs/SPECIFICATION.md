@@ -617,6 +617,32 @@ reporting: [`SECURITY.md`](../SECURITY.md).
 * A `wendeblatt doctor` run reports which transport (http/https, discovery or
   manual) is in use for the scanner and each server.
 
+### 10.3a Reference deployment (owner, 2026-12-19)
+The owner's setup, used for Phase 0 tests and gate G2:
+
+| Element | Setup |
+| --- | --- |
+| Scanner | Epson EcoTank (model to be confirmed in Phase 0) next to the desk, on the home Wi-Fi only. **Not** on Tailscale; scanning always happens on the local network, so mDNS discovery is the primary path and a manual URL the fallback. |
+| Paperless-ngx | Homelab server `dune` on the same local network. Reached on the LAN at home and via Tailscale when travelling. |
+| Clients | Three MacBooks, two macOS users; both users may scan. Tailscale runs on the MacBooks and on `dune`. |
+
+Consequences:
+* **Per-user state:** config, sessions, logs and the Keychain token are per macOS
+  user and per machine (already the case by design). Each user stores their own
+  Paperless token once per MacBook; separate Paperless accounts per user are
+  recommended so that Paperless records who uploaded what.
+* **Cross-machine scanner contention:** Wendeblatt's scanner lock is local to one
+  machine. Two MacBooks starting a pass at the same time are arbitrated by the
+  scanner itself (`503`/`409` → exit 13 `scanner_busy`, no data loss).
+* **Recommended Paperless URL:** one HTTPS URL that works at home and away, e.g.
+  `https://dune.<tailnet>.ts.net` with a `tailscale cert` certificate (requires
+  Tailscale running on the MacBook). A LAN-only name (e.g. `dune.local`) is
+  possible with a trusted certificate or the per-server `http` opt-in. Several
+  server entries per user are supported. The owner's current URL and TLS setup
+  are to be recorded before v0.2.
+* **Local Network permission** must be granted per responsible app (Terminal,
+  Raycast, Tinycast, later the GUI) on each MacBook; tested in Phase 0.
+
 ### 10.4 Local data hygiene
 * Session store as in 6.1; permissions `0700`/`0600`; no iCloud or Time Machine
   inclusion; purge rules as in 6.4.

@@ -80,7 +80,7 @@ Paperless and Keychain scope. Implementation notes:
 | CLI: `profile`, `scan`, `session`, `export`, `config path`, `--json`, exit codes | done | `apps/wendeblatt-cli` |
 | AC-1, AC-2, AC-3, AC-17, AC-23 as integration tests | done | `apps/wendeblatt-cli/tests/acceptance.rs` |
 | JSON contract tests per command (A.8) | done | `apps/wendeblatt-cli/tests/json_contract.rs` |
-| Owner review of the v0.1 results (review gate) | **open** | before v0.2 starts |
+| Independent code review of v0.1 (Sonnet) | **open** | `docs/reviews/` |
 
 - Cargo workspace, CI (Linux + macOS), `cargo deny` policy, `rust-toolchain.toml`,
   MSRV, `SECURITY.md`, `CONTRIBUTING.md`.

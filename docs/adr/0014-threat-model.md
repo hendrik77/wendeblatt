@@ -42,6 +42,13 @@ over Tailscale, and parses untrusted scanner data.
 * `tailscale cert` HTTPS certificates are publicly trusted; they expose the
   machine name in Certificate Transparency logs.
 
+### Reference deployment
+The owner's deployment (spec section 10.3a): scanner on the home Wi-Fi only (not on
+Tailscale); Paperless-ngx on the homelab server `dune`, reached on the LAN and via
+Tailscale; three MacBooks, two macOS users. Plaintext eSCL therefore only crosses
+the home Wi-Fi (WPA-protected, trusted by the owner). Users are separated by macOS
+accounts: each has their own Keychain item, config and session store.
+
 ### Out of scope (non-goals)
 * **Malware running as the same user:** it can run the CLI once the Keychain
   prompt was answered "Always Allow", read session files and read the screen.

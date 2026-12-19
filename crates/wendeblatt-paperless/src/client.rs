@@ -380,7 +380,18 @@ impl PaperlessClient {
             fields.push(("tags", t.to_string()));
         }
         let refs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let body = Multipart::new(&refs, "document", &meta.filename, "application/pdf", file)?;
+        let body = Multipart::new(
+            &refs,
+            "document",
+            // Paperless (DRF) treats an empty file name as "not a file" (HTTP 400).
+            if meta.filename.trim().is_empty() {
+                "document.pdf"
+            } else {
+                &meta.filename
+            },
+            "application/pdf",
+            file,
+        )?;
         let (content_type, len) = (body.content_type.clone(), body.len);
 
         let url = self.base.api_url("documents/post_document/");

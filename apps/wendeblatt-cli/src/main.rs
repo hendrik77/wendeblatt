@@ -1,8 +1,8 @@
 //! The `wendeblatt` command line interface (spec section 9, ADR 0009).
 //!
-//! v0.1 implements `profile`, `scan`, `session` (except `check`), `export` and
-//! `config path`. `scanner`, `send`, `server`, `doctor` and `session check` are
-//! part of the grammar and answer "not available in v0.1" (exit 1).
+//! Commands: `profile`, `scan` (with `--send`), `session` (incl. `check`), `export`,
+//! `send`, `server`, `doctor` and `config path`. `scanner discover|info` is part of the
+//! grammar and answers "not available yet" (exit 1) until v0.2 part B.
 //!
 //! Output: with `--json` exactly one JSON object on stdout (`schema_version`,
 //! `ok`, command fields; failures carry `error`), otherwise human text. Logs go to
@@ -17,10 +17,13 @@ mod app;
 mod cli;
 mod cmd;
 mod error;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod output;
 mod pass;
 mod paths;
 mod render;
+mod secrets;
 mod signals;
 mod target;
 
@@ -58,9 +61,9 @@ fn dispatch(cli: Cli, out: Out) -> CliResult<()> {
             Ok(())
         }
         Command::Scanner(_) => Err(CliError::not_available("`scanner`")),
-        Command::Send(_) => Err(CliError::not_available("`send`")),
-        Command::Server(_) => Err(CliError::not_available("`server`")),
-        Command::Doctor => Err(CliError::not_available("`doctor`")),
+        Command::Send(a) => cmd::send::run(&App::open(out)?, &a),
+        Command::Server(c) => cmd::server::run(&App::open(out)?, c),
+        Command::Doctor => cmd::doctor::run(out),
         Command::Profile(c) => cmd::profile::run(&App::open(out)?, c),
         Command::Scan(c) => cmd::scan::run(&App::open(out)?, c),
         Command::Session(c) => cmd::session::run(&App::open(out)?, c),

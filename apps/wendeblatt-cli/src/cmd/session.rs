@@ -29,7 +29,7 @@ pub(crate) fn run(app: &App, command: SessionCommand) -> CliResult<()> {
             );
             Ok(())
         }
-        SessionCommand::Check(_) => Err(CliError::not_available("session check")),
+        SessionCommand::Check(opt) => crate::cmd::send::check(app, &opt),
         SessionCommand::Resolve {
             session,
             accept_default,

@@ -5,6 +5,7 @@ use std::path::Path;
 use time::OffsetDateTime;
 use wendeblatt_core::config::Config;
 use wendeblatt_core::session::{HousekeepingReport, SessionStore};
+use wendeblatt_paperless::SecretStore;
 
 use crate::error::CliResult;
 use crate::output::Out;
@@ -19,6 +20,8 @@ pub(crate) struct App {
     pub paths: Paths,
     pub config: Config,
     pub store: SessionStore,
+    /// The token store (Keychain, or the test store in test builds).
+    pub secrets: Box<dyn SecretStore>,
     /// What the startup housekeeping did (`session purge --expired` reports it).
     pub housekeeping: HousekeepingReport,
 }
@@ -61,11 +64,19 @@ impl App {
             paths,
             config,
             store,
+            secrets: crate::secrets::open(),
             housekeeping,
         })
     }
 
     pub(crate) fn ttl(&self) -> u32 {
         self.config.session_ttl_hours
+    }
+}
+
+impl App {
+    /// The taxonomy cache of this installation (ADR 0011).
+    pub(crate) fn taxonomy_cache(&self) -> wendeblatt_paperless::TaxonomyCache {
+        wendeblatt_paperless::TaxonomyCache::new(self.paths.taxonomy_cache.clone())
     }
 }

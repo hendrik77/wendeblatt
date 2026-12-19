@@ -11,6 +11,7 @@ use wendeblatt_core::session::{Manifest, PassNo, PassState, Selection, SessionId
 
 use crate::app::{App, now};
 use crate::cli::{ScanCommand, SendFlags, SessionOpt};
+use crate::cmd::send as send_cmd;
 use crate::error::{CliError, CliResult};
 use crate::pass::{self, Kind, PassArgs};
 use crate::render::{session_human, session_json};
@@ -32,11 +33,51 @@ fn session_output(app: &App, manifest: &Manifest) -> (Value, String) {
     (session_json(manifest, app.ttl()), human)
 }
 
-fn reject_send(send: &SendFlags) -> CliResult<()> {
-    if send.send {
-        return Err(CliError::not_available("--send"));
+/// `--send` shorthand: checks, before anything is scanned, that the upload can work.
+/// On `scan start` the profile must be simplex (a duplex document needs `scan pass2`).
+fn preflight_send(
+    app: &App,
+    send: &SendFlags,
+    start_profile: Option<&str>,
+    session: Option<&SessionId>,
+) -> CliResult<()> {
+    if !send.send {
+        return Ok(());
     }
-    Ok(())
+    let mut slug = start_profile.map(str::to_string);
+    if let Some(p) = start_profile.and_then(|p| app.config.profile(p))
+        && p.mode == wendeblatt_core::config::Mode::Duplex
+    {
+        return Err(CliError::usage(
+            "--send on `scan start` needs a simplex profile; for a duplex document use \
+             `scan pass2 --send` after the second pass",
+        ));
+    }
+    if slug.is_none() {
+        // `scan pass2`: the profile of the session that will be used.
+        let sid = app.store.select(Selection::Active, session).ok();
+        slug = sid
+            .and_then(|s| app.store.load(&s).ok())
+            .map(|m| m.options.profile_slug);
+    }
+    send_cmd::preflight(app, send.server.as_deref(), slug.as_deref().unwrap_or(""))
+}
+
+/// Uploads the session a foreground pass just finished (`--send`), with the defaults of
+/// `send` (no title, waits for the task).
+fn send_after_pass(
+    app: &App,
+    send: &SendFlags,
+    id: &SessionId,
+) -> CliResult<Option<send_cmd::SendOutcome>> {
+    if !send.send {
+        return Ok(None);
+    }
+    let request = send_cmd::SendRequest {
+        server: send.server.clone(),
+        ..send_cmd::SendRequest::default()
+    };
+    send_cmd::send_session(app, id, &request).map(Some)
 }
 
 pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
@@ -49,14 +90,14 @@ pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
             force,
             send,
         } => {
-            reject_send(&send)?;
+            preflight_send(app, &send, Some(&profile), session.session.as_ref())?;
             let args = PassArgs {
                 kind: Kind::Start { profile, scanner },
                 session: session.session,
                 force,
                 detached: detach,
             };
-            run_pass(app, &args, detach)
+            run_pass(app, &args, detach, &send)
         }
         ScanCommand::Pass2 {
             session,
@@ -64,14 +105,14 @@ pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
             force,
             send,
         } => {
-            reject_send(&send)?;
+            preflight_send(app, &send, None, session.session.as_ref())?;
             let args = PassArgs {
                 kind: Kind::Pass2,
                 session: session.session,
                 force,
                 detached: detach,
             };
-            run_pass(app, &args, detach)
+            run_pass(app, &args, detach, &send)
         }
         ScanCommand::Status(opt) => status(app, &opt),
         ScanCommand::Wait(opt) => wait(app, &opt),
@@ -79,7 +120,7 @@ pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
     }
 }
 
-fn run_pass(app: &App, args: &PassArgs, detach: bool) -> CliResult<()> {
+fn run_pass(app: &App, args: &PassArgs, detach: bool, send: &SendFlags) -> CliResult<()> {
     let pass_no = args.pass_no();
     if detach {
         let (id, pass) = spawn_worker(app, args)?;
@@ -103,18 +144,28 @@ fn run_pass(app: &App, args: &PassArgs, detach: bool) -> CliResult<()> {
     let done = pass::run(app, args, can_prompt(), &mut |_, _| {})?;
     let (session, human) = session_output(app, &done.manifest);
     let pages = done.manifest.pass(done.pass).map_or(0, |p| p.pages.len());
-    app.out.success(
-        json!({
-            "session": session,
-            "pass": done.pass.number(),
-            "detached": false,
-            "exit_reason": "complete",
-        }),
-        &format!(
-            "Pass {} complete: {pages} page(s).\n{human}",
-            pass_no.number()
-        ),
+    let send_result = send_after_pass(app, send, &done.manifest.id)?;
+    let mut fields = json!({
+        "session": session,
+        "pass": done.pass.number(),
+        "detached": false,
+        "exit_reason": "complete",
+    });
+    let mut text = format!(
+        "Pass {} complete: {pages} page(s).\n{human}",
+        pass_no.number()
     );
+    if let Some(outcome) = send_result {
+        if let Some(map) = fields.as_object_mut() {
+            map.insert("send".into(), outcome.json);
+        }
+        text = format!(
+            "Pass {} complete: {pages} page(s).\n{}",
+            pass_no.number(),
+            outcome.human
+        );
+    }
+    app.out.success(fields, &text);
     Ok(())
 }
 

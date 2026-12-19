@@ -1,5 +1,5 @@
-//! The command tree (spec 9.1). Commands deferred to v0.2 are parsed so the
-//! grammar is stable, and answer with a clear "not available in v0.1" error.
+//! The command tree (spec 9.1). `scanner discover|info` is part of the grammar and
+//! answers "not available yet" until v0.2 part B (mDNS discovery).
 
 use clap::{Args, Parser, Subcommand};
 use wendeblatt_core::session::SessionId;
@@ -20,7 +20,7 @@ pub(crate) struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// Find and inspect scanners (v0.2).
+    /// Find and inspect scanners (not available yet).
     #[command(subcommand)]
     Scanner(ScannerCommand),
     /// Scan profiles.
@@ -34,12 +34,12 @@ pub(crate) enum Command {
     Session(SessionCommand),
     /// Write the merged PDF of a session to a file.
     Export(ExportArgs),
-    /// Upload the PDF to Paperless-ngx (v0.2).
+    /// Upload the PDF to Paperless-ngx.
     Send(SendArgs),
-    /// Manage Paperless-ngx servers (v0.2).
+    /// Manage Paperless-ngx servers.
     #[command(subcommand)]
     Server(ServerCommand),
-    /// Check the setup (v0.2).
+    /// Check the setup: config, secret store, scanner and server reachability.
     Doctor,
     /// Print config, session store, log and cache paths.
     #[command(subcommand)]
@@ -51,9 +51,9 @@ pub(crate) enum Command {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ScannerCommand {
-    /// List eSCL scanners found via mDNS (v0.2).
+    /// List eSCL scanners found via mDNS (not available yet).
     Discover,
-    /// Show the capabilities of a scanner (v0.2).
+    /// Show the capabilities of a scanner (not available yet).
     Info {
         /// Scanner URL or ID.
         target: String,
@@ -82,13 +82,14 @@ pub(crate) struct SessionOpt {
     pub session: Option<SessionId>,
 }
 
-/// Flags that exist in the grammar but belong to v0.2.
+/// `--send` and its server (shorthand for the pass followed by `send`).
 #[derive(Debug, Args, Clone, Default)]
 pub(crate) struct SendFlags {
-    /// Upload the PDF to Paperless-ngx after the pass (v0.2).
+    /// Upload the PDF to Paperless-ngx after the pass (simplex on `scan start`, or
+    /// `scan pass2`); waits for the Paperless task.
     #[arg(long)]
     pub send: bool,
-    /// Server for `--send` (v0.2).
+    /// Server for `--send`.
     #[arg(long, requires = "send")]
     pub server: Option<String>,
 }
@@ -106,7 +107,7 @@ pub(crate) enum ScanCommand {
         #[command(flatten)]
         session: SessionOpt,
         /// Return at once and run the pass in a detached worker.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "send")]
         detach: bool,
         /// Discard a completed pass when restarting.
         #[arg(long)]
@@ -119,7 +120,7 @@ pub(crate) enum ScanCommand {
         #[command(flatten)]
         session: SessionOpt,
         /// Return at once and run the pass in a detached worker.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "send")]
         detach: bool,
         /// Discard a completed pass when restarting.
         #[arg(long)]
@@ -163,7 +164,7 @@ pub(crate) enum SessionCommand {
     List,
     /// Show one session.
     Show(SessionOpt),
-    /// Check the Paperless task of an uploaded session (v0.2).
+    /// Check the Paperless task of an uploaded session; a finished one is purged.
     Check(SessionOpt),
     /// Store the alignment or a trailing-blank decision.
     Resolve {
@@ -236,37 +237,44 @@ pub(crate) struct SendArgs {
     /// Do not wait for the Paperless task.
     #[arg(long)]
     pub no_wait: bool,
+    /// How long to wait for the Paperless task, in seconds (default 120).
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=3600), conflicts_with = "no_wait")]
+    pub wait_timeout: Option<u64>,
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ServerCommand {
-    /// Add a server (v0.2).
+    /// Add a server and store its token.
     Add {
-        /// Server name.
+        /// Server name (`[a-z0-9][a-z0-9-]{0,31}`).
         name: String,
-        /// Base URL.
+        /// Base URL; a pasted web-UI URL such as https://host:3006/dashboard is reduced
+        /// to its base.
         #[arg(long)]
         url: String,
         /// PEM file trusted for this server only.
         #[arg(long)]
         ca_file: Option<std::path::PathBuf>,
-    },
-    /// List servers (v0.2).
-    List,
-    /// Store a token (v0.2).
-    SetToken {
-        /// Server name.
-        name: String,
-        /// Read the token from stdin.
+        /// Read the token from stdin (first line) instead of the no-echo prompt.
         #[arg(long)]
         token_stdin: bool,
     },
-    /// Test a server (v0.2).
+    /// List servers.
+    List,
+    /// Store or replace the token of a server.
+    SetToken {
+        /// Server name.
+        name: String,
+        /// Read the token from stdin (first line) instead of the no-echo prompt.
+        #[arg(long)]
+        token_stdin: bool,
+    },
+    /// Test a server: DNS, TLS, token, API version.
     Test {
         /// Server name.
         name: String,
     },
-    /// Remove a server (v0.2).
+    /// Remove a server, its token and its cached taxonomy.
     Remove {
         /// Server name.
         name: String,
@@ -342,7 +350,22 @@ mod tests {
                 "--no-wait",
             ],
             &["wendeblatt", "server", "add", "home", "--url", "https://x"],
+            &[
+                "wendeblatt",
+                "server",
+                "add",
+                "home",
+                "--url",
+                "https://x",
+                "--ca-file",
+                "/tmp/ca.pem",
+                "--token-stdin",
+            ],
             &["wendeblatt", "server", "list"],
+            &["wendeblatt", "server", "set-token", "home", "--token-stdin"],
+            &["wendeblatt", "server", "test", "home"],
+            &["wendeblatt", "server", "remove", "home"],
+            &["wendeblatt", "send", "--wait-timeout", "30"],
             &["wendeblatt", "scanner", "discover"],
             &["wendeblatt", "scanner", "info", "http://x/eSCL"],
             &["wendeblatt", "doctor"],
@@ -366,6 +389,18 @@ mod tests {
             &["wendeblatt", "session", "purge", "--all", "--expired"],
             &["wendeblatt", "scan", "pass2", "--session", "NOT-AN-ID"],
             &["wendeblatt", "scan", "start"],
+            &[
+                "wendeblatt",
+                "scan",
+                "start",
+                "--profile",
+                "p",
+                "--send",
+                "--detach",
+            ],
+            &["wendeblatt", "send", "--no-wait", "--wait-timeout", "5"],
+            &["wendeblatt", "send", "--wait-timeout", "0"],
+            &["wendeblatt", "scan", "pass2", "--server", "home"],
             &[
                 "wendeblatt",
                 "session",

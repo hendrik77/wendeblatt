@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use wendeblatt_core::text::printable;
 use wendeblatt_core::{Error, ExitCode};
+use wendeblatt_paperless::PaperlessError;
 use wendeblatt_scanner::ScannerError;
 
 /// A failed command.
@@ -31,13 +32,19 @@ impl CliError {
         self
     }
 
-    /// A command that belongs to a later release.
+    /// A command that belongs to a later part of v0.2.
     pub(crate) fn not_available(what: &str) -> Self {
         // The specification names no code for this; 1 (internal) is the closest.
         Self::new(
             ExitCode::Internal,
-            format!("{what} is not available in v0.1 (planned for v0.2)"),
+            format!("{what} is not available yet (planned for v0.2 part B)"),
         )
+    }
+
+    #[must_use]
+    pub(crate) fn with_hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
     }
 
     pub(crate) fn usage(message: impl Into<String>) -> Self {
@@ -85,6 +92,9 @@ fn default_hint(code: ExitCode) -> Option<&'static str> {
         }
         ExitCode::SessionBusy => "A pass is running. Wait with: wendeblatt scan wait",
         ExitCode::Config => "See: wendeblatt config path, and docs/examples/config.example.toml",
+        ExitCode::Keychain => {
+            "Store a token with: wendeblatt server set-token <name> --token-stdin"
+        }
         _ => return None,
     })
 }
@@ -117,6 +127,15 @@ impl From<ScannerError> for CliError {
     fn from(e: ScannerError) -> Self {
         // Scanner messages can quote device-controlled text (CRV-08).
         CliError::new(e.exit_code(), printable(&e.to_string(), 300))
+    }
+}
+
+impl From<PaperlessError> for CliError {
+    fn from(e: PaperlessError) -> Self {
+        // Server text inside the message was made printable and short where it entered.
+        let mut err = CliError::new(e.exit_code(), e.to_string());
+        err.hint = e.hint().map(str::to_string);
+        err
     }
 }
 

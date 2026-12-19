@@ -333,23 +333,11 @@ fn usage_errors_are_exit_2_and_json_when_asked() {
 }
 
 #[test]
-fn commands_of_v0_2_are_present_but_report_not_available() {
+fn scanner_discovery_commands_are_present_but_report_not_available() {
     let env = duplex_env();
     for args in [
         vec!["scanner", "discover"],
         vec!["scanner", "info", "http://x/eSCL"],
-        vec!["send"],
-        vec!["server", "list"],
-        vec![
-            "server",
-            "add",
-            "home",
-            "--url",
-            "https://paperless.example",
-        ],
-        vec!["doctor"],
-        vec!["session", "check"],
-        vec!["scan", "start", "--profile", "invoice", "--send"],
     ] {
         let (code, v) = env.json(&args);
         assert_eq!(code, 1, "{args:?}: {v}");
@@ -358,12 +346,10 @@ fn commands_of_v0_2_are_present_but_report_not_available() {
             v["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("not available in v0.1"),
+                .contains("not available yet"),
             "{args:?}: {v}"
         );
     }
-    // Nothing was scanned by the refused `--send` run.
-    assert_eq!(env.mock.jobs_created(), 0);
 }
 
 #[test]

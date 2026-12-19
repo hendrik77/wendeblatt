@@ -1,12 +1,12 @@
 # Wendeblatt – Implementation Plan
 
-**Status:** Draft – waiting for gate G1 (owner review of the concept review)
+**Status:** Binding – gate G1 passed on 2026-12-19 (all recommendations accepted)
 **Last updated:** 2026-12-19
 
 This plan turns [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) into releases.
 Its phase order follows the recommendations of the
-[concept review](docs/reviews/2026-12-19-concept-review.md) (CR-33). It becomes
-binding once the owner has answered the open decisions at gate G1.
+[concept review](docs/reviews/2026-12-19-concept-review.md) (CR-33). The owner
+accepted all recommendations at gate G1 (see section 3).
 
 ## 1. Working model
 
@@ -69,9 +69,11 @@ No work beyond the spec/ADR update starts before G1 is passed.
   CR-02), temp storage `0700`/`0600`, PDF assembly.
 - `wendeblatt-scanner`: `ScannerBackend` trait, eSCL client, HTTP-level mock eSCL
   server with scripted faults (CR-35).
-- `wendeblatt-cli`: `profile list`, `scan start|pass2|status|wait|cancel`,
-  `session list|purge`, `export`; `--json` with `schema_version`; exit-code table.
-- Acceptance: AC-1, AC-2, AC-3, AC-6 against the mock.
+- `wendeblatt-cli`: `profile list|show`, `scan start|pass2|status|wait|cancel`,
+  `session list|show|resolve|purge`, `export`, `config path`; `--json` with
+  `schema_version`; exit-code table (spec section 9.3).
+- Acceptance (against the mock): AC-1, AC-2, AC-3, AC-6, AC-9, AC-15 to AC-19,
+  AC-22 to AC-25; AC-4 as session flags.
 
 ### v0.2 – Real scanner, Paperless, Keychain, Script Commands → **first running software (G2)**
 
@@ -83,7 +85,10 @@ No work beyond the spec/ADR update starts before G1 is passed.
   `server add|test|remove` with no-echo token entry; `doctor` command.
 - `integrations/raycast/scripts/`: Script Commands for Raycast (reference) and
   Tinycast (best effort).
-- Acceptance: AC-1 to AC-3 on hardware, AC-5 to AC-8, AC-10, AC-13.
+- CLI additions: `scanner discover|info`, `send`, `server add|list|set-token|test|remove`,
+  `session check`, `doctor`.
+- Acceptance: AC-1 to AC-3 on hardware, AC-5, AC-7, AC-8, AC-10, AC-11, AC-13, AC-14,
+  AC-20, AC-21.
 - **Gate G2:** owner tests the full flow: scan duplex from Raycast → PDF in
   Paperless.
 
@@ -109,22 +114,22 @@ Unix-socket IPC, TypeScript Raycast extension, upload history, retry queue,
 split documents, flatbed, consume-folder export, profile import/export,
 ImageCaptureCore/SANE backends, German UI.
 
-## 3. Open decisions (from the concept review)
+## 3. Decisions (gate G1, 2026-12-19)
 
 See section 3 of the [concept review](docs/reviews/2026-12-19-concept-review.md).
-The answers will be recorded here and in the corresponding ADRs.
+The answers are recorded here and in the corresponding ADRs.
 
 | # | Topic | Recommendation | Owner decision |
 | --- | --- | --- | --- |
-| 1 | Apple Developer ID & notarization | Yes | _open_ |
-| 2 | Session model | On-disk store, transient worker, no daemon, no socket in v1.0 | _open_ |
-| 3 | GUI toolkit | Spike; default egui + small Obj-C shim | _open_ |
-| 4 | "First running software" for G2 | v0.2 CLI on real scanner + Paperless + Raycast | _open_ |
-| 5 | Retention of unfinished sessions | Until task `SUCCESS` or discard; 24 h TTL | _open_ |
-| 6 | Mismatch default ($N_F \neq N_B$) | Last sheet(s) lack a back; user override; never headless | _open_ |
-| 7 | Trailing blank back | Per profile, default "mark and ask" | _open_ |
-| 8 | Tinycast support level | Best effort, Script Commands only | _open_ |
-| 9 | URL scheme / socket in v1.0 | URL scheme Should (navigation), socket deferred | _open_ |
-| 10 | Minimum versions | macOS 14+, Paperless-ngx 2.x pinned API version | _open_ |
-| 11 | UI language | English v1.0, German next | _open_ |
-| 12 | Plaintext eSCL on LAN | Accept, document, prefer `_uscans` | _open_ |
+| 1 | Apple Developer ID & notarization | Yes | Accepted – owner enrols; see [`docs/guides/apple-developer-id.md`](docs/guides/apple-developer-id.md) |
+| 2 | Session model | On-disk store, transient worker, no daemon, no socket in v1.0 | Accepted |
+| 3 | GUI toolkit | Spike; default egui + small Obj-C shim | Accepted |
+| 4 | "First running software" for G2 | v0.2 CLI on real scanner + Paperless + Raycast | Accepted |
+| 5 | Retention of unfinished sessions | Until task `SUCCESS` or discard; 24 h TTL | Accepted |
+| 6 | Mismatch default ($N_F \neq N_B$) | Last sheet(s) lack a back; user override; never headless | Accepted |
+| 7 | Trailing blank back | Per profile, default "mark and ask" | Accepted |
+| 8 | Tinycast support level | Best effort, Script Commands only | Accepted |
+| 9 | URL scheme / socket in v1.0 | URL scheme Should (navigation), socket deferred | Accepted |
+| 10 | Minimum versions | macOS 14+, Paperless-ngx 2.x pinned API version | Accepted |
+| 11 | UI language | English v1.0, German next | Accepted |
+| 12 | Plaintext eSCL on LAN | Accept, document, prefer `_uscans` | Accepted. Network context: scanner and Paperless are reached on the **local network and via Tailscale**. Tailscale traffic is WireGuard-encrypted; mDNS does not cross Tailscale, so manual scanner/server URLs (incl. MagicDNS `*.ts.net` names) are first-class |

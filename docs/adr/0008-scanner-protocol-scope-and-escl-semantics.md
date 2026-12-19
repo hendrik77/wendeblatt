@@ -1,0 +1,70 @@
+# ADR 0008: Scanner protocol scope and eSCL semantics
+
+**Status:** Accepted
+**Date:** 2026-12-19
+**Related:** CR-06, CR-10, CR-11, CR-12, CR-27, CR-35 (owner decision 12)
+
+## Context
+The draft treated "eSCL (Wi-Fi/LAN/USB)" as one solid layer and relied on "404 on
+`NextDocument`" to signal that the feeder is empty. In practice the end-of-job
+status code varies by device (`404`, sometimes `410`), `503` means "not ready", and
+a jam can end a job with `404`/`410`, which would turn a jam into a clean short
+pass. B/W modes, "Auto" paper size and the ADF's maximum resolution are not
+uniform across devices. Scan data travels over HTTP, or HTTPS with a self-signed
+device certificate. mDNS does not cross Tailscale.
+
+## Decision
+1. **Scope:** network eSCL only. eSCL over USB (IPP-over-USB) is not exposed to
+   third-party apps on macOS. A later ImageCaptureCore backend can be added behind
+   the `ScannerBackend` trait.
+2. **Discovery:** mDNS `_uscan._tcp` and `_uscans._tcp`; TXT `rs` gives the root
+   path. **Manual scanner URL is first-class** (IPs, hostnames, MagicDNS `*.ts.net`
+   names, `100.x` addresses), because mDNS does not cross Tailscale.
+3. **Pinning:** a profile pins the scanner by device UUID where reported, else by
+   URL. For `_uscans`, trust the certificate on first use and store its
+   fingerprint; fail on change. The job `Location` must be same-origin.
+4. **End-of-pass rule:** on `404`/`410` from `NextDocument`, read `ScannerStatus`.
+   The pass is clean only if the job's `pwg:JobState` is `Completed` **and**
+   `scan:AdfState` is `ScannerAdfEmpty`. `Aborted`, `Canceled`, `ScannerAdfJam`,
+   `ScannerAdfMispick` or `ScannerAdfHatchOpen` is an error (exit 12) with pages
+   kept. `503` on `NextDocument` is retried within a per-page timeout. `409` or
+   `503` at job creation: ADF empty gives exit 11, busy gives exit 13. Cancel with
+   `DELETE {job}`. Exact state names and codes are checked against the eSCL
+   specification and **recorded ET-3750 traces in Phase 0**, which become test
+   fixtures.
+5. **Capability-driven parameters:** the UI and CLI offer only what
+   `ScannerCapabilities` advertises for the feeder. B/W is client-side
+   thresholding of greyscale. "Auto" paper size is replaced by "ADF maximum";
+   regions are explicit in 1/300 inch. JPEG is requested.
+6. **Plaintext is accepted** (decision 12): eSCL over HTTP is allowed without a
+   per-scanner opt-in on trusted links (home LAN, tailnet), preferring `_uscans`
+   when offered. The threat is documented in
+   [ADR 0014](0014-threat-model.md). Wendeblatt does not detect "trusted" networks.
+7. **Untrusted input:** XML parser without DTD or entity expansion; initial caps
+   (tuned in v0.1): response body 1 MiB for XML, 64 MiB per page file, 150 million
+   pixels per page, 500 pages per pass. Over-limit data gives exit 14. The parser is
+   fuzzed.
+8. **Test doubles:** the mock scanner is a real in-process HTTP eSCL server with
+   scripted faults ([ADR 0013](0013-test-strategy.md)).
+
+## Consequences
+### Positive
+* A jam can no longer look like a clean pass.
+* Works on the local network and over Tailscale with the same configuration.
+* Limits and parser rules bound the damage from a rogue scanner.
+
+### Negative / Risks
+* Plain-HTTP scan data can be read by anyone on the path; accepted on trusted
+  links only.
+* Device quirks may require per-model workarounds; fixtures from one device
+  (ET-3750) do not prove behaviour of others.
+* TOFU pinning of self-signed certificates is only as good as the first contact.
+* v1.0 does not refuse `http://` scanner URLs that point to public addresses; whether
+  to add such a guard is **open (decide in v0.1)**.
+
+## Rejected alternatives
+* **Trust 404 alone:** conflates jam and end-of-feed.
+* **USB eSCL, SANE, ImageCaptureCore in v1.0:** scope and platform cost.
+* **Requiring HTTPS for scanners:** most devices offer only HTTP.
+* **Client-side PDF or PNG from the device:** inconsistent support; JPEG is the
+  common case and enables passthrough ([ADR 0007](0007-pdf-assembly-and-image-pipeline.md)).

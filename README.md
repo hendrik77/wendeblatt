@@ -28,30 +28,34 @@ the result can be filed.
 
 Planned properties:
 
-- Scanner access via eSCL/AirScan (network), with a mock scanner for tests.
+- Scanner access via eSCL/AirScan (network, local or via Tailscale), tested
+  against an HTTP-level mock scanner.
 - Paperless API token stored only in the macOS Keychain; HTTPS by default,
   custom root CA supported.
 - Scriptable CLI (`wendeblatt`) with `--json` output and defined exit codes.
-- Launcher integration for [Raycast](https://www.raycast.com/) and
-  [Tinycast](https://github.com/abue-ammar/tinycast) through one shared set of
-  Script Commands.
-- No cloud, no accounts, no telemetry. Temporary scan files are deleted after use.
+- Launcher integration for [Raycast](https://www.raycast.com/) (reference) and,
+  best effort, [Tinycast](https://github.com/abue-ammar/tinycast) through one
+  shared set of Script Commands.
+- No cloud, no accounts, no telemetry. Scanned pages are kept only in a
+  short-lived session until the upload is confirmed, then deleted.
 
 ## Documentation
 
 | Document | Content |
 | --- | --- |
 | [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) | Functional and technical specification |
-| [`docs/adr/`](docs/adr/) | Architecture Decision Records |
+| [`docs/adr/`](docs/adr/README.md) | Architecture Decision Records (index with status) |
 | [`docs/reviews/`](docs/reviews/) | Concept and code review reports |
+| [`docs/guides/`](docs/guides/) | Owner guides (Apple Developer ID, signing, notarization) |
+| [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities, supported versions, threat model link |
 | [`PLAN.md`](PLAN.md) | Implementation plan, phases and review gates |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
 
 ## Requirements (planned)
 
-- macOS (Apple Silicon or Intel)
+- macOS 14 or later (Apple Silicon or Intel, universal binary)
 - A scanner with eSCL/AirScan support and an ADF
-- A Paperless-ngx instance (for upload; local PDF export works without it)
+- A Paperless-ngx 2.x instance (for upload; local PDF export works without it)
 
 ## Building
 

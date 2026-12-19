@@ -23,6 +23,8 @@ use crate::limits::Limits;
 pub const WENDEBLATT_HOME_ENV: &str = "WENDEBLATT_HOME";
 
 const APP_ID: &str = "io.github.hendrik77.wendeblatt";
+/// Name of the cancel request file inside a session directory (`scan cancel`).
+const CANCEL_FILE: &str = "cancel";
 /// An orphan directory (no manifest) must be this old before housekeeping removes it.
 const ORPHAN_GRACE: time::Duration = time::Duration::hours(1);
 
@@ -323,6 +325,22 @@ impl SessionStore {
         Ok(guard)
     }
 
+    /// Asks the worker of a running pass to stop by creating the session's cancel
+    /// request file (`0600`). The worker polls it, cancels the scanner job and
+    /// marks the pass `interrupted`. No signal is sent and no PID is trusted
+    /// (CRV-03). Safe to call at any time; a request nobody reads is removed by
+    /// the next worker or by stale-lock recovery.
+    ///
+    /// # Errors
+    /// [`Error::SessionNotFound`] if there is no such session; storage errors.
+    pub fn request_cancel(&self, id: &SessionId) -> Result<()> {
+        let dir = self.session_dir(id);
+        if !dir.is_dir() {
+            return Err(Error::SessionNotFound(id.to_string()));
+        }
+        open_private_file(&dir.join(CANCEL_FILE)).map(|_| ())
+    }
+
     /// Takes the scanner lock for a running pass (Appendix A.4).
     ///
     /// # Errors
@@ -490,6 +508,19 @@ impl SessionGuard {
         self.dir.join(pass.dir_name()).join(file)
     }
 
+    /// Path of the cancel request file of this session (see
+    /// [`SessionStore::request_cancel`]); a worker watches it.
+    pub fn cancel_request_path(&self) -> PathBuf {
+        self.dir.join(CANCEL_FILE)
+    }
+
+    /// Removes a leftover cancel request. A worker calls this right after it took
+    /// the lock and before it marks its pass `running`, so only a request made
+    /// while the pass runs can cancel it.
+    pub fn clear_cancel_request(&self) {
+        let _ = fs::remove_file(self.cancel_request_path());
+    }
+
     fn write_pid(&mut self) -> Result<()> {
         self.lock
             .set_len(0)
@@ -541,6 +572,7 @@ impl SessionGuard {
                 .is_some_and(|p| p.state == PassState::Running)
             {
                 self.update(|m| m.interrupt_pass(pass, now))?;
+                self.clear_cancel_request();
                 changed = true;
             }
         }

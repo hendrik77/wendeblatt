@@ -5,8 +5,6 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::{Signal, kill};
-use nix::unistd::Pid;
 use serde_json::{Value, json};
 use wendeblatt_core::ExitCode;
 use wendeblatt_core::session::{Manifest, PassNo, PassState, Selection, SessionId};
@@ -270,21 +268,9 @@ fn wait(app: &App, opt: &SessionOpt) -> CliResult<()> {
     }
 }
 
-/// Reads the PID the lock holder wrote into the session `lock` file.
-fn read_holder_pid(app: &App, id: &SessionId) -> Option<i32> {
-    let path = app.store.sessions_dir().join(id.to_string()).join("lock");
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        let pid = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| t.lines().next().and_then(|l| l.trim().parse::<i32>().ok()))
-            .filter(|p| *p > 1 && *p != i32::try_from(std::process::id()).unwrap_or(-1));
-        if pid.is_some() || Instant::now() >= deadline {
-            return pid;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
+/// How long `scan cancel` waits for the worker to stop: a blocked `NextDocument` may
+/// take up to the page timeout (90 s plus margin) on a device that ignores `DELETE`.
+const CANCEL_WAIT: Duration = Duration::from_secs(100);
 
 fn cancel(app: &App, opt: &SessionOpt) -> CliResult<()> {
     let id = select_active(app, opt)?;
@@ -298,23 +284,11 @@ fn cancel(app: &App, opt: &SessionOpt) -> CliResult<()> {
         );
         return Ok(());
     }
-    let pid = read_holder_pid(app, &id).ok_or_else(|| {
-        CliError::new(
-            ExitCode::SessionBusy,
-            "the session is locked but the worker could not be identified",
-        )
-    })?;
-    match kill(Pid::from_raw(pid), Signal::SIGTERM) {
-        Ok(()) | Err(nix::errno::Errno::ESRCH) => {}
-        Err(e) => {
-            return Err(CliError::new(
-                ExitCode::Internal,
-                format!("cannot signal the worker: {e}"),
-            ));
-        }
-    }
+    // No signal and no PID: a request file in the session directory that the worker
+    // watches (ADR 0004 item 13, CRV-03).
+    app.store.request_cancel(&id)?;
     // The worker cancels the job, marks the pass interrupted and exits.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + CANCEL_WAIT;
     loop {
         let manifest = app.store.load_checked(&id, now())?;
         if !manifest.has_running_pass() {

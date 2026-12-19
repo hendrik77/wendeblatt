@@ -22,8 +22,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 # SIGINT/SIGTERM handling in the pass worker (safe API; no unsafe in this repo).
 signal-hook = "0.4"
-# `scan cancel` signals the worker PID read from the session lock file.
-nix = { version = "0.32", default-features = false, features = ["signal"] }
 
 [dev-dependencies]
 # The in-process mock eSCL server; the `mock` feature stays off for release builds.

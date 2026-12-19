@@ -202,6 +202,11 @@ pub(crate) fn run(
         );
     }
 
+    // A leftover cancel request must not cancel this pass; from here on a request
+    // made by `scan cancel` does (CRV-03).
+    guard.clear_cancel_request();
+    let cancel_file = guard.cancel_request_path();
+
     // 3. begin_pass (P1 to P3).
     let force = effective_force(guard.manifest(), pass, args.force, can_prompt);
     if let Err(e) = guard.begin_pass(pass, force, now()) {
@@ -220,6 +225,9 @@ pub(crate) fn run(
         Err(e) => return Err(fail(guard, pass, created, false, e.into(), 0)),
     };
     interrupt.arm(&job.cancel_handle());
+    if let Err(e) = interrupt.watch_cancel_file(cancel_file) {
+        tracing::warn!("cannot watch for cancel requests: {e}");
+    }
     on_ready(&id, pass);
     // From here on a detached caller has been told "ready".
     let keep_empty = args.detached;

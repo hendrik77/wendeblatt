@@ -76,6 +76,17 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
     `WENDEBLATT_HOME=<shared dir>` silently becoming `0700`, at the cost of a
     clear error for a loose directory.
 
+13. **Cancel without PIDs (amendment, CRV-03):** `scan cancel` no longer sends
+    SIGTERM to the PID found in the session `lock` file. That number survives a
+    SIGKILL of the worker and can name an unrelated process after PID reuse, and
+    verifying it (start time via `/proc` on Linux, `libproc` on macOS) needs
+    platform code or `unsafe`. Instead the command creates `<session>/cancel`
+    (`0600`, same user only); the worker clears leftovers at start and watches the
+    file from a small thread, which triggers the same path as SIGTERM (cancel job,
+    mark `interrupted`, exit 15). Cost: up to 100 ms extra latency and no way to stop
+    a worker that no longer runs its watcher thread (it can still be stopped with
+    SIGTERM by the user). The PID stays in the lock file for diagnostics only.
+
 ## Consequences
 ### Positive
 * Launcher scripts need no state and no running GUI; AC-10 works headless.

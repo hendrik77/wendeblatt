@@ -342,7 +342,9 @@ CR-18, CR-21).
   run the worker **in the foreground and block** until the pass ends;
   `--detach` re-executes the binary as a worker, prints the session ID and
   returns at once. `scan wait` blocks until the pass ends.
-* SIGINT/SIGTERM: the worker cancels the scanner job (`DELETE {job}`), marks the
+* `scan cancel` asks the worker through a cancel request file in the session
+  directory (A.4); no signal is sent and no PID is trusted (CRV-03).
+* SIGINT/SIGTERM/SIGHUP: the worker cancels the scanner job (`DELETE {job}`), marks the
   pass `interrupted`, keeps the pages and exits with code 15. If the worker is
   killed outright, the OS releases the lock; the next command detects "state says
   running, lock is free", marks the pass `interrupted` and removes the stale lock.
@@ -996,7 +998,8 @@ systems; the store must not be on a network volume (ADR 0004).
 
 | Lock | Path | Held by | Rule |
 | :--- | :--- | :--- | :--- |
-| Session lock | `<session>/lock` | a worker for the whole running pass, and any command that changes the session while it runs (`resolve`, `purge`, `export`/`send` building, housekeeping) | exclusive, **non-blocking**; failure is exit 52. While held, the file contains the holder PID (one decimal line), written after the lock was taken, so `scan cancel` can signal exactly the holder |
+| Session lock | `<session>/lock` | a worker for the whole running pass, and any command that changes the session while it runs (`resolve`, `purge`, `export`/`send` building, housekeeping) | exclusive, **non-blocking**; failure is exit 52. While held, the file contains the holder PID (one decimal line) for diagnostics only; it is **never** used to signal a process (CRV-03) |
+| Cancel request | `<session>/cancel` | created by `scan cancel` (mode `0600`) | the worker removes a leftover file right after taking the session lock and watches for it (100 ms) while a pass runs; it then cancels the scanner job (`DELETE`), marks the pass `interrupted` and exits with 15. Stale-lock recovery removes it too. `scan cancel` waits up to 100 s for the pass to leave `running` (exit 52 otherwise) |
 | Scanner lock | `<store>/locks/scanner-<h>.lock` | the worker of a running pass | exclusive, non-blocking; failure is exit 13. `<h>` is the first 16 hex digits of SHA-256 of the scanner key (A.2). The file is never deleted (deleting a lock file races with an opener) |
 | Config lock | `<config dir>/config.toml.lock` | any config writer | exclusive, may block briefly (5 s), then exit 60 |
 

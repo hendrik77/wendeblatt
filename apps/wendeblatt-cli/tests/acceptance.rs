@@ -564,6 +564,68 @@ fn sigterm_cancels_the_job_and_exits_with_15() {
     assert!(session["pass1"]["pages"].as_u64().unwrap() >= 1);
 }
 
+/// CRV-03: `scan cancel` must never signal a process just because its PID is in the
+/// lock file (the file keeps the PID of a SIGKILLed worker, and PIDs are reused).
+#[test]
+fn scan_cancel_does_not_signal_the_pid_found_in_the_lock_file() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),
+    ]);
+    let mut child = spawn_slow_pass(&env);
+    child.kill().unwrap(); // SIGKILL: the lock is free, the manifest says `running`
+    let _ = child.wait();
+    let id = std::fs::read_dir(env.home().join("sessions"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .to_string();
+
+    // An unrelated process whose PID ends up in the lock file, while another
+    // command briefly holds the lock (so the session still looks busy).
+    let mut victim = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let lock_path = env.home().join("sessions").join(&id).join("lock");
+    std::fs::write(&lock_path, format!("{}\n", victim.id())).unwrap();
+    let holder = std::fs::File::open(&lock_path).unwrap();
+    holder.try_lock().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        drop(holder);
+    });
+
+    let (code, v) = env.json(&["scan", "cancel", "--session", &id]);
+    release.join().unwrap();
+    let victim_alive = victim.try_wait().unwrap().is_none();
+    let _ = victim.kill();
+    let _ = victim.wait();
+    assert!(victim_alive, "an unrelated process was signalled");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["cancelled"], true);
+}
+
+/// A leftover cancel request (the worker died before it read it) must not cancel
+/// the next pass.
+#[test]
+fn a_stale_cancel_request_does_not_cancel_the_next_pass() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(3)).with_jam_at(2),
+        JobScript::numbered(&fronts(3)).with_page_delay(Duration::from_millis(100)),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 12);
+    let id = env.only_session_id();
+    let dir = env.home().join("sessions").join(&id);
+    std::fs::write(dir.join("cancel"), b"").unwrap();
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--session", &id]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 3);
+    assert!(!dir.join("cancel").exists());
+}
+
 #[test]
 fn sighup_cancels_the_job_like_sigterm() {
     let env = Env::new(vec![

@@ -105,6 +105,10 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - Code review CRV-10: an existing store directory (for example a `WENDEBLATT_HOME`
   chosen by the user) is no longer chmod'ed to 0700; a symlink, a foreign owner or a
   group/other-writable directory is refused with exit 60.
+- Code review CRV-03: `scan cancel` no longer signals the PID stored in the session
+  lock file (it survives a SIGKILL and can be reused by an unrelated process). It now
+  creates a cancel request file that the worker watches; the `nix` dependency of the
+  CLI is gone. `scan cancel` waits up to 100 s (was 30 s) for the worker to stop.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

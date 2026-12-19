@@ -95,9 +95,10 @@ doctor) without specifying them.
   prompt for restarting a complete pass runs in the parent.
 * **`scan wait`** exits with the code recorded by the worker (12, 15, 11, ...) and the
   error envelope when the pass did not complete.
-* **`scan cancel`** signals the PID found in the session `lock` file with SIGTERM and
-  waits up to 30 s for the pass to leave `running`. If nothing runs it reports
-  `cancelled: false`.
+* **`scan cancel`** creates the `cancel` request file in the session directory (the
+  worker watches it, A.4) and waits up to 100 s for the pass to leave `running`. If
+  nothing runs it reports `cancelled: false`. It sends no signal (code review
+  CRV-03; the first implementation signalled the PID in the lock file).
 * **Failed first pass:** a session that `scan start` created and that holds no page
   is removed again after any failure except a cancel (a cancel with no page keeps it, as
   the user asked for it to stay intact), so a failed start never leaves an active

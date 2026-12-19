@@ -1324,7 +1324,6 @@ dependencies = [
  "assert_cmd",
  "clap",
  "lopdf",
- "nix",
  "serde_json",
  "signal-hook",
  "tempfile",

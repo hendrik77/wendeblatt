@@ -56,7 +56,8 @@ security find-identity -v -p codesigning
 
 **Back up** the certificate *with its private key*: in Keychain Access select
 it → *Export…* → `.p12` with a strong password. Store the file and password in
-your password manager. If the private key is lost you have to create a new
+your password manager (e.g. Bitwarden: the `.p12` as a file attachment, the
+password in the same item). If the private key is lost you have to create a new
 certificate.
 
 *Developer ID Installer* is only needed for `.pkg` installers – not planned.
@@ -67,7 +68,8 @@ Use an **App Store Connect API key** (better for CI than an app-specific passwor
 
 1. <https://appstoreconnect.apple.com/access/integrations/api> → *Team Keys* →
    **+**, name `wendeblatt-notary`, role **Developer**.
-2. Download the `AuthKey_<KEYID>.p8` file (**only possible once**). Note the
+2. Download the `AuthKey_<KEYID>.p8` file (**only possible once**; keep a copy
+   in your password manager, e.g. as a Bitwarden attachment). Note the
    **Key ID** and the **Issuer ID** shown on that page.
 3. Store the credentials in your local keychain:
 

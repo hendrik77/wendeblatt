@@ -68,3 +68,14 @@ network and via Tailscale.
 * **"Skip verification" option for self-signed servers:** a single support
   request would turn it into the default; a per-server CA covers the use case.
 * **Following cross-origin redirects:** token exposure to a third party.
+* **Password manager (e.g. Bitwarden) as the runtime secret store:** the owner
+  uses Bitwarden. Reading the token from it at scan time would need an unlocked
+  vault: the `bw` CLI requires a session key (usually in the `BW_SESSION`
+  environment variable, which the token rules forbid for Wendeblatt itself) and
+  fails when the vault is locked, which breaks unattended launcher runs; the
+  Bitwarden desktop app offers no API for other apps on macOS; Bitwarden Secrets
+  Manager needs its own access token, which would again have to live in the
+  Keychain. Instead, the password manager is the **source of truth and backup**,
+  the Keychain the **runtime copy** per Mac. Supported workflow (no extra code):
+  `bw get password "<item>" | wendeblatt server set-token <name> --token-stdin`.
+  A Bitwarden `SecretStore` backend may be reconsidered after v1.0.

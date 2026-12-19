@@ -130,3 +130,14 @@ doctor) without specifying them.
   leaks.
 * **A flag to enable `http://`:** can be set by a script or URL unnoticed.
 * **JSON lines output:** not needed; commands emit one result object.
+
+## Implementation notes (v0.2 part A, 2026-12-19)
+* `server add|list|set-token|test|remove`, `send`, `session check`, `doctor` and
+  `--send` are implemented; `scanner discover|info` still answer "not available yet"
+  (part B). Shapes: spec A.10.
+* `--send` works on `scan start` for simplex profiles and on `scan pass2`; it conflicts
+  with `--detach`. The server and token are checked before scanning.
+* `send --wait-timeout <secs>` (default 120) is new. `session check` polls once and
+  exits 0 while the task is pending.
+* Exit 34 covers every rejection other than 401, 403 and the task outcomes, and an
+  unusable response. `doctor` exits with the code of its first failed check.

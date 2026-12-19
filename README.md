@@ -6,7 +6,7 @@ direct upload to [Paperless-ngx](https://docs.paperless-ngx.com/).**
 > **Status:** v0.1 (feature complete, owner review pending). The core library,
 > the eSCL client, a mock scanner and the CLI work end to end **against the mock
 > scanner**: scan two passes, resolve mismatches, export one PDF. Nothing has been
-> tested on a real scanner yet (v0.2), and there is no Paperless upload yet. See
+> tested on a real scanner yet (v0.2). Upload to Paperless-ngx works (tested against the mock and Paperless-ngx 2.20.5). See
 > [`PLAN.md`](PLAN.md) for the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for
 > progress.
 
@@ -42,6 +42,26 @@ Planned properties:
   shared set of Script Commands.
 - No cloud, no accounts, no telemetry. Scanned pages are kept only in a
   short-lived session until the upload is confirmed, then deleted.
+
+## Sending to Paperless-ngx
+
+Create an API token in your Paperless-ngx profile (each user has their own), then:
+
+```sh
+# Prompts without echo; a pasted web-UI URL such as .../dashboard is reduced to the base.
+wendeblatt server add home --url https://paperless.example.ts.net:3006/dashboard
+# Or from a password manager, nothing on the command line (Bitwarden example):
+bw get password paperless-home | wendeblatt server set-token home --token-stdin
+wendeblatt server test home
+wendeblatt scan start --profile invoice && wendeblatt scan pass2
+wendeblatt send --title "Gas bill" --tag scan      # or: scan start --send (simplex)
+wendeblatt session check                           # after `send --no-wait`
+wendeblatt doctor                                  # what is wrong, with hints
+```
+
+The token is stored only in the macOS Keychain. `http://` servers need
+`allow_insecure_http = true` in the config entry (not available as a flag). A private
+CA goes in `ca_file`. Requires Paperless-ngx 2.16.0 or newer.
 
 ## Documentation
 

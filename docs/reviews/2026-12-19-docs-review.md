@@ -3,7 +3,7 @@
 **Date:** 2026-12-19
 **Reviewer:** Claude (Sonnet), documentation review
 **Scope:** commit `9d65528`: `docs/SPECIFICATION.md` v1.3, ADR 0001-0014, `docs/adr/README.md`, `PLAN.md`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `docs/guides/apple-developer-id.md`, checked against `docs/reviews/2026-12-19-concept-review.md`
-**Status:** Complete. Clear-cut fixes applied. DR-03 to DR-10, DR-12 to DR-15, DR-21 and DR-22 resolved in v0.1 part A (see the Action column). Still open: DR-11 (GUI acceptance criteria, v0.3), DR-17 (Phase 0 contract test).
+**Status:** Complete. Clear-cut fixes applied. DR-03 to DR-10, DR-12 to DR-15, DR-21 and DR-22 resolved in v0.1 part A (see the Action column). Still open: DR-11 (GUI acceptance criteria, v0.3), (DR-17 resolved in v0.2 part A).
 
 ## 1. Result in brief
 
@@ -32,7 +32,7 @@
 | DR-14 | Low | Spec 7.2 / 9.3 | Exit 12 applies to "aborted job during a pass"; exit 15 to cancellation. A scanner-side cancel (button on the device) yields `Canceled`; spec maps it to 12, which may surprise. | resolved in ADR 0008 decision table (a cancel on the device is exit 12) |
 | DR-15 | Low | ADR 0008 item 7 vs spec 10.8 | The pixel cap (150 Mpx) allows a decoded page of about 450 MB (RGB), more than the 300 MB RSS budget. Fine for caps because only thumbnails are decoded at reduced scale; the cap and the "never decode full page" rule must be linked in code and tests. | resolved in ADR 0008 consequences and ADR 0007 item 7 (cap checked from the header; decode only for blank detection, one page at a time) |
 | DR-16 | Low | ADR 0008 item 1 | "eSCL over USB is not exposed to third-party apps on macOS" was stated as fact; the concept review had it as medium-high confidence. | fixed: reworded as "to our knowledge, not verified" |
-| DR-17 | Low | Spec 2 item 5, 8 | Paperless API version: "5" is an assumption (lowest version needed may differ, and newer 2.x releases support higher versions). Already marked "to be verified"; also note that pinning below the server's maximum is deliberate and safe. | open - recommendation: no change now; confirm in the Phase 0 contract test |
+| DR-17 | Low | Spec 2 item 5, 8 | Paperless API version: "5" is an assumption (lowest version needed may differ, and newer 2.x releases support higher versions). Already marked "to be verified"; also note that pinning below the server's maximum is deliberate and safe. | resolved in v0.2 part A: version 9, minimum 2.16.0 (ADR 0010); contract test passed on 2.20.5 (ADR 0013) |
 | DR-18 | Low | PLAN, ADR README | PLAN v1.0 said "Threat model in `SECURITY.md`" (it is ADR 0014 now) and "Homebrew tap (if decided at G1)" (ADR 0006 decides it); "Deferred" listed German UI while spec makes it a Should; ADR README "Related findings" omitted several CR IDs listed in the ADR headers. | fixed |
 | DR-19 | Low | ADR 0009 | "25 exit codes" counted non-zero codes only (the table has 26 rows). | fixed: "25 non-zero exit codes" |
 | DR-20 | Low | CHANGELOG | The documentation review report was not listed. | fixed |

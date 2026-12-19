@@ -55,3 +55,22 @@ hardware is needed for traces and paper-path behaviour.
 * **Tests only against real hardware:** not reproducible, not CI-capable.
 * **Contract test only against a mock Paperless:** misses API drift.
 * **macOS-only CI:** slower and costlier for the bulk of the code.
+
+## Implementation notes (v0.2 part A, 2026-12-19)
+* **Mock Paperless:** `wendeblatt_paperless::mock` (cargo feature `mock`), an
+  in-process HTTP/1.1 server with optional TLS (`rcgen` test CA) and scripted upload,
+  task and taxonomy behaviour. Client tests: `crates/wendeblatt-paperless/tests/client.rs`;
+  CLI tests: `apps/wendeblatt-cli/tests/paperless.rs`.
+* **Contract test:** `scripts/contract-test.sh [version]` starts
+  `scripts/contract/compose.yml` (paperless-ngx + redis, throwaway credentials, bound
+  to 127.0.0.1), creates a token, and runs the ignored test
+  `crates/wendeblatt-paperless/tests/contract.rs`: connection test, upload of a
+  generated PDF, task polling to `SUCCESS`, second upload of the same bytes.
+  The optional workflow `.github/workflows/contract.yml` runs it on demand and weekly.
+* **Result (2026-12-19):** Paperless-ngx **2.20.5** (image digest
+  `sha256:665f2f5cc548...`): API version 9 accepted, upload returned a task UUID,
+  task `SUCCESS` with a document ID, second upload reported as duplicate
+  (`Duplicate { of: Some(1) }`, exit 36). The test found one real bug: an empty upload
+  file name is rejected with HTTP 400 ("not a file"); the client now falls back to
+  `document.pdf`. Not tested: Paperless-ngx 3.x, TLS against a real server.
+* The sandbox has no IPv6, so the compose file sets `PAPERLESS_BIND_ADDR=0.0.0.0`.

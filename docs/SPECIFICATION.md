@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.6 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
+**Version:** 1.7 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, Apple Silicon only (owner decision 2026-12-19)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -68,10 +68,11 @@ from v0.3, from a Mac GUI.
    the `ScannerBackend` trait.
 4. **Network context (decision 12):** the scanner and Paperless-ngx are reached
    on the local network and via Tailscale. Consequences are in section 10.3.
-5. **Paperless-ngx:** minimum version **2.x**; the REST API version is pinned
-   with the header `Accept: application/json; version=5`. The value 5 and the
-   lowest 2.x release that supports it are **to be verified in the Phase 0
-   contract test** against the official Docker image (CR-13).
+5. **Paperless-ngx:** minimum version **2.16.0**; the REST API version is pinned
+   with the header `Accept: application/json; version=9`. Version 9 is accepted by
+   Paperless-ngx 2.16 to 2.20 and by 3.x (evidence in
+   [ADR 0010](adr/0010-secret-storage-and-tls-trust.md), DR-17 closed). The earlier
+   value 5 was wrong: 3.x rejects it.
 6. **Phase 0 items still to be verified** are collected in section 16.
 
 ---
@@ -446,9 +447,16 @@ ADR 0008, tuned in v0.1); the eSCL parser is a fuzz target.
 Decisions: [ADR 0010](adr/0010-secret-storage-and-tls-trust.md) (transport and
 secrets), CR-13.
 
-* **Version:** Paperless-ngx 2.x. Every request carries
-  `Accept: application/json; version=5` (**value to be verified in the Phase 0
-  contract test**). Without the header the server answers with API v1.
+* **Version:** Paperless-ngx 2.16.0 or newer (2.x and 3.x). Every request carries
+  `Accept: application/json; version=9`. Without the header the server answers with
+  API v1. The task shape of v9 (status `PENDING|STARTED|SUCCESS|FAILURE|REVOKED`, a
+  string `result`) is what the client parses; a duplicate is a `FAILURE` whose result
+  mentions "duplicate" or a non-empty `duplicate_documents`. Paperless 3.x consumes a
+  duplicate with a warning unless `CONSUMER_DELETE_DUPLICATES` is set, so exit 36
+  appears only where the server rejects duplicates.
+* **Connection test:** `GET /api/ui_settings/` (readable by every account).
+* **Wait:** `send --wait-timeout <secs>` (1 to 3600, default 120; conflicts with
+  `--no-wait`) bounds the polling; on timeout the session stays `uploaded` (exit 37).
 * **Upload:** `POST /api/documents/post_document/`, `multipart/form-data`, fields
   `document` (required), `title`, `created`, `correspondent`, `document_type`,
   `storage_path`, `tags` (repeated), `archive_serial_number`, `custom_fields`.
@@ -553,7 +561,7 @@ Rules:
 | 31 | `tls_or_transport_policy` | certificate not trusted, cross-origin or downgrade redirect, `http://` without opt-in |
 | 32 | `unauthorized` | HTTP 401 |
 | 33 | `forbidden` | HTTP 403 |
-| 34 | `upload_rejected` | HTTP 413 or other rejection of the upload |
+| 34 | `upload_rejected` | HTTP 413, any other rejection (400, 404, 406, 5xx) or an unusable response |
 | 35 | `task_failed` | Paperless task `FAILURE` |
 | 36 | `duplicate` | task `FAILURE` identified as duplicate document |
 | 37 | `task_timeout` | task still pending after the poll limit; session kept in `uploaded` |
@@ -848,8 +856,9 @@ context: 10.3, ADR 0014.
   rotation, whether `404` or `410` ends a job, `409`/`503` behaviour, and whether a
   blocked `NextDocument` returns promptly after `DELETE {job}` (the client relies on
   it; `scan cancel` waits up to 100 s otherwise, CRV-12).
-* Paperless-ngx: API version value (5 assumed), lowest 2.x release supporting it,
-  current task schema, via the contract test.
+* Paperless-ngx: **done** (v0.2 part A): API version 9, minimum 2.16.0, task schema
+  checked against the sources and the contract test on 2.20.5 (ADR 0010, ADR 0013).
+  Still open: a run against a 3.x image.
 * macOS: Local Network prompt attribution from Terminal, Raycast, Tinycast and the
   GUI; whether it applies to tailnet addresses; Keychain access from signed and
   unsigned CLI; whether CLI and GUI can share a Keychain item without a second
@@ -870,6 +879,7 @@ context: 10.3, ADR 0014.
 | 1.4 | 2026-12-19 | v0.1 data contracts (Appendix A): session ID and manifest, state machines, locking, restart rules, `session resolve --no-back` (AC-17 reachable), trailing-blank scope, JSON shapes per v0.1 command, eSCL fallback without job info; one running pass per scanner instead of one active session (DR-03 to DR-10, DR-12). |
 | 1.5 | 2026-12-19 | v0.1 implementation notes: `WENDEBLATT_CONFIG` override, `-v` levels, empty config when the file is missing, `session purge` needs an explicit selector, `scan wait` exit codes, deferred commands exit 1; scanner transport is plain HTTP only until v0.2 (`https://` scanner URLs exit 60), B/W is requested as greyscale, `paper_size` is not yet honoured (ADR 0008 and 0009 implementation notes). |
 | 1.6 | 2026-12-19 | Code review fixes (CRV-01 to CRV-12): P6 restores the previous state and old pages are discarded only when the first new page is stored; lock order (session before scanner); `scan cancel` uses a cancel request file instead of signalling a PID; `export` writes `0600` and needs `--force` to overwrite; existing store directories are verified, not chmod'ed; default `max_pixels` 64 Mpx (ceiling 150 Mpx) with reduced-scale decoding; detached zero-page sessions are kept. |
+| 1.7 | 2026-12-19 | v0.2 part A (Paperless, secrets): API version 9, minimum Paperless-ngx 2.16.0 (DR-17 closed); `send --wait-timeout`; `--send` rules (simplex `scan start` or `scan pass2`, not with `--detach`; server and token checked before scanning); `session check` polls once; `doctor`; code 34 wording; JSON shapes A.10. |
 
 ---
 
@@ -1107,3 +1117,21 @@ at least one page was received. With zero pages and `ScannerAdfEmpty` the result
 exit 11 (feeder empty). In every other case with missing information (no `AdfState`,
 unknown value, status request failing) the pass ends with exit 12 and the pages are
 kept. State names are re-checked against the ET-3750 traces in Phase 0.
+
+### A.10 JSON output of the v0.2 part A commands
+
+All objects carry `schema_version` and `ok` like A.8.
+
+* `server add`: `{server: <server object>, stripped_path: string|null}`. The URL is
+  reduced to its base (`/dashboard` and other web-UI paths are removed). `http://` is
+  refused (exit 31); `allow_insecure_http` is set by editing the config.
+* Server object: `{name, url, transport: "https"|"http", ca_file (file name only)|null, allow_insecure_http, default, token: "stored"|"missing"|"unavailable"}`.
+* `server list`: `{servers: [<server object>]}`.
+* `server set-token`: `{server, token: "stored"}`. `server remove`: `{removed, token_deleted, default_cleared}`.
+* `server test`: `{server, url, transport, reachable: true, authenticated: true, user, server_version, api_version}` (plus a tailnet note in the human output).
+* `send` and `session check`: `{session_id, server, task_id, state: "uploaded"|"confirmed", task_status: "PENDING"|"SUCCESS", document_id: int|null, purged: bool, waited: bool, pages, bytes}`.
+  Errors 35, 36 and 37 carry `details: {session_id, state, task_id, duplicate_of?}`.
+* `scan start --send` and `scan pass2 --send`: the scan object plus `send: {...}` as above.
+* `doctor`: `{checks: [{id, status: "ok"|"warn"|"fail"|"skipped", message, hint?, transport?, trust?, discovery?}], summary: {ok, warn, fail, skipped}}`.
+  With a failed check the error envelope carries `details: {checks, summary}` and the
+  exit code of the first failed check.

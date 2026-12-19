@@ -79,3 +79,46 @@ network and via Tailscale.
   the Keychain the **runtime copy** per Mac. Supported workflow (no extra code):
   `bw get password "<item>" | wendeblatt server set-token <name> --token-stdin`.
   A Bitwarden `SecretStore` backend may be reconsidered after v1.0.
+
+## Implementation notes (v0.2 part A, 2026-12-19)
+
+### API version evidence (closes DR-17)
+Checked against the paperless-ngx sources on GitHub (`src/paperless/settings`,
+`docs/api.md`) per release:
+
+| Release | Accepted API versions |
+| :--- | :--- |
+| 2.5 to 2.13 | 1 to 5 |
+| 2.14 / 2.15 | up to 6 / up to 7 |
+| 2.16 to 2.20.5 | 1 to 9 (default 9 from 2.17) |
+| 3.0.0, 3.6.2, dev | 9 and 10 (default 10) |
+
+The earlier value 5 would be rejected by 3.x. **Decision: pin `version=9`**, minimum
+server 2.16.0. `docs/api.md` states that v10 redesigns the task endpoint and that v9
+keeps serving the legacy list "until support for v9 is dropped" (deprecation policy:
+at least one year after a new version). Moving to 10 is a later, separate change.
+Verified on a real server: Paperless-ngx 2.20.5 (ADR 0013). Not yet run: a 3.x image.
+
+### Other decisions
+* TLS provider: `rustls` with the **ring** provider (`ureq` features
+  `rustls-no-provider` and `platform-verifier`), no post-quantum key exchange; this
+  keeps the build free of aws-lc C and CMake. `cargo deny` needed no policy change.
+* A per-server `ca_file` **replaces** the platform trust for that server (stricter
+  than "adds"): that server is trusted only through that PEM.
+* Redirects are never followed (`max_redirects(0)`), environment proxies are ignored,
+  `https_only` is set for https servers. The `Authorization` header is marked
+  sensitive and built from a zeroizing buffer.
+* The Keychain account is `paperless:<server-name>`. The macOS store is in the CLI
+  (`security-framework`, macOS only); the trait and a memory store live in
+  `wendeblatt-paperless`. On other platforms the CLI uses a store that always answers
+  exit 40.
+* **Tests inject a store** only through the cargo feature `test-store` of
+  `wendeblatt-paperless` (enabled by the CLI's dev-dependency), which reads
+  `WENDEBLATT_TEST_SECRET_DIR`. Without the feature the function is a constant `None`;
+  CI checks that the release binary does not contain the variable name.
+* Tokens are read from the no-echo prompt or the first line of stdin
+  (`--token-stdin`), e.g. `bw get password paperless-home | wendeblatt server set-token home --token-stdin`.
+  Never from arguments or environment variables.
+* Cross-checking macOS on Linux: `ring` compiles C, so use
+  `CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo check --workspace --target aarch64-apple-darwin`
+  (only type-checks; native macOS CI builds normally).

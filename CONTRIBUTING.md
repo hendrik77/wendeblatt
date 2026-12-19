@@ -37,7 +37,7 @@ Workspace layout:
 | :--- | :--- |
 | `crates/wendeblatt-core` | duplex logic, session store, PDF, blank detection, config model |
 | `crates/wendeblatt-scanner` | `ScannerBackend` trait, eSCL client, mock scanner |
-| `crates/wendeblatt-paperless` | Paperless-ngx client (v0.2) |
+| `crates/wendeblatt-paperless` | Paperless-ngx client, secret store trait, mock server |
 | `apps/wendeblatt-cli` | the `wendeblatt` binary |
 
 ### The mock scanner
@@ -62,6 +62,22 @@ cargo run -p wendeblatt-scanner --features mock --example mock-escl -- --pages 5
 
 The jobs cycle: front pass, back pass (reverse order), front pass, and so on. The
 README has a complete walk-through.
+
+### The mock Paperless server and the secret store
+
+`wendeblatt-paperless` has a feature `mock` (an in-process Paperless-ngx with scripted
+uploads, tasks, taxonomy and optional TLS) and a feature `test-store`. The CLI's
+dev-dependencies enable both; the integration tests then keep tokens in a file store
+named by `WENDEBLATT_TEST_SECRET_DIR`. Release builds do not contain it, and CI
+checks that. Never add a token-from-environment path.
+
+The contract test against a real Paperless-ngx needs Docker:
+`scripts/contract-test.sh [version]`.
+
+On Linux, `cargo check --target aarch64-apple-darwin` needs
+`CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true` because `ring` compiles C
+(it only type-checks; do not put this in `.cargo/config.toml`, it would break native
+macOS builds).
 
 ### Session store location in tests
 

@@ -142,3 +142,11 @@ is flagged blank if `ink_fraction <= blank_threshold`. The result only marks.
 range shown in the example, defaults otherwise): `max_xml_bytes` (1048576),
 `max_page_bytes` (67108864), `max_pixels` (64000000, range 1000000 to 150000000), `max_pages_per_pass` (500).
 
+## Implementation notes (v0.2 part A, 2026-12-19)
+* `server add` and `server remove` edit `config.toml` in place (format and comments
+  preserved, atomic `0600` write, lock file `<config>.lock`); `remove` refuses while a
+  profile uses the server. `allow_insecure_http` is never written by the CLI.
+* The taxonomy cache is `<store root>/taxonomy/<server>.json` (`0600`, directory
+  `0700`), TTL 24 hours, one refetch on a name miss; `server remove` deletes it.
+* Pasted web-UI URLs are reduced to the base URL (`/dashboard`, `/documents` ... and
+  query or fragment are removed; a path before such a segment is kept as sub-path).

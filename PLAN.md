@@ -1,7 +1,7 @@
 # Wendeblatt – Implementation Plan
 
 **Status:** Binding – gate G1 passed on 2026-12-19 (all recommendations accepted)
-**Last updated:** 2026-12-19 (v0.1 complete: core, eSCL client, mock scanner, CLI; owner review before v0.2)
+**Last updated:** 2026-12-19 (v0.1 complete; v0.2 part A done: Paperless client, secrets, send/server/doctor; part B open: mDNS, https scanners, Script Commands)
 
 This plan turns [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) into releases.
 Its phase order follows the recommendations of the

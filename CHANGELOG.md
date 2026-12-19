@@ -8,6 +8,28 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ## [Unreleased]
 
 ### Added
+- v0.2 part A, Paperless-ngx: `wendeblatt-paperless` (HTTPS client on `ureq` and
+  `rustls` with the platform verifier, per-server `ca_file`, no redirects, no
+  insecure-certificate option, `http://` only with `allow_insecure_http`; streamed
+  upload, bounded task polling, duplicate detection, taxonomy with cache), a
+  `SecretStore` trait with a macOS Keychain store, and a mock Paperless server.
+- CLI: `server add|list|set-token|test|remove` (tokens via no-echo prompt or
+  `--token-stdin`, for example from Bitwarden; pasted web-UI URLs such as `/dashboard`
+  are reduced to the base), `send` (`--wait-timeout`, `--no-wait`), `session check`,
+  `scan start|pass2 --send`, `doctor`. Exit codes 30 to 37 and 40 are reachable.
+- Contract test against the official Docker image: `scripts/contract-test.sh`, optional
+  workflow `contract.yml`; passed on Paperless-ngx 2.20.5.
+- `wendeblatt-core`: format-preserving config edits (`toml_edit`).
+
+### Changed
+- Paperless API version pinned to 9 (was 5, which Paperless-ngx 3.x rejects); minimum
+  server 2.16.0 (spec 1.7, ADR 0010, DR-17 closed).
+
+### Fixed
+- An empty upload file name made Paperless answer HTTP 400; it now defaults to
+  `document.pdf`.
+
+### Added (v0.1)
 - `wendeblatt-scanner`: blocking eSCL client (`escl`) on `ureq` without TLS, with a
   hardened `quick-xml` parser (no DOCTYPE or custom entities, size, depth and node
   caps), a capability model that validates the requested resolution, colour mode

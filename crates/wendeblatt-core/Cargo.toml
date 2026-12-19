@@ -13,6 +13,8 @@ thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+# Format-preserving edits of config.toml (`server add|remove` keep comments).
+toml_edit = "0.25"
 time.workspace = true
 # Session IDs (ULID randomness) and temp-file names; OS entropy only.
 getrandom = "0.4"

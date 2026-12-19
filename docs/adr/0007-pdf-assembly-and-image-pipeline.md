@@ -1,7 +1,7 @@
 # ADR 0007: PDF assembly and image pipeline
 
-**Status:** Proposed – decided by Phase 0 spike (the JPEG passthrough principle is
-Accepted)
+**Status:** Accepted – library choice decided in v0.1 (2026-12-19, evidence below);
+GUI-side thumbnail pipeline stays open until ADR 0005
 **Date:** 2026-12-19
 **Related:** CR-07, CR-36, CR-37
 
@@ -25,16 +25,40 @@ a 50-sheet duplex job can produce several hundred MB of PDF.
    reduced scale (JPEG scaled decoding); PDF writing and the multipart upload
    stream from disk. Target: below 300 MB RSS for 100 pages at 300 dpi (to be
    confirmed by the spike; enforced by AC-24).
-6. **Validation:** CI validates generated PDFs with an independent reader
-   (candidates: qpdf, poppler; to be chosen in v0.1).
+6. **Validation:** the test suite validates generated PDFs with an independent
+   reader: `lopdf` as a dev-dependency (page count, order, MediaBox, `/Rotate`,
+   embedded JPEG byte-identical, Flate content of raw images). Poppler (`pdfinfo`,
+   `pdftoppm`) was used for a manual cross-check of a generated file (page size,
+   rotation). qpdf is not required.
+7. **Input limits and decoding:** the pixel cap of ADR 0008 is checked from the JPEG
+   header before any decode; whole-page decoding happens only for blank detection,
+   one page at a time (DR-15). Passthrough accepts baseline, extended sequential and
+   progressive Huffman JPEGs with 8-bit precision and 1 or 3 components; CMYK,
+   arithmetic-coded, lossless and 12-bit files are rejected (`scanner_protocol`, exit
+   14), never repaired.
 
-### Library choice (decided by the spike)
-Candidates: **`pdf-writer`** (low-level, streaming-friendly writer) and
-**`lopdf`** (object-model library that can also read and modify). Spike criteria:
+### Library choice: `pdf-writer` (decided, v0.1)
+Candidates were **`pdf-writer`** (low-level, streaming-friendly writer) and
+**`lopdf`** (object-model library that can also read and modify). Criteria:
 JPEG passthrough without re-encoding, per-page `/Rotate`, 1-bit image support,
 streaming memory profile for 100 pages, validation by an independent reader,
-maintenance state and licence (checked by `cargo deny`). Default if the spike
-ties: `pdf-writer`, because the project only writes PDFs.
+maintenance state and licence. Default on a tie: `pdf-writer`.
+
+**Result: `pdf-writer` 0.16 (MIT/Apache-2.0), with `miniz_oxide` for Flate.**
+Evidence, from `wendeblatt-core` (`src/pdf.rs`, `tests/memory_budget.rs`):
+
+| Criterion | Result |
+| :--- | :--- |
+| JPEG passthrough | `image_xobject` with `DCTDecode`; the embedded stream is byte-identical to the input (test compares `lopdf`'s stream content with the source bytes, AC-18) |
+| Per-page `/Rotate`, MediaBox from pixels and dpi | `Page::rotate`, `media_box`; verified for 0/90/180/270 and for 200 and 300 dpi |
+| 1-bit and 8-bit raw images | `FlateDecode` with `BitsPerComponent` 1 or 8, content verified after decompression |
+| Streaming memory profile | `pdf-writer` has no document-level streaming, so each page's objects are built in a small `Chunk`, written and dropped; the xref table and trailer are written by `PdfBuilder` (about 40 lines). 100 textured A4 pages at 300 dpi ran with a process peak of about 13 MiB including the test fixture (debug build, Linux; the test asserts growth proportional to one page and a total below 300 MB, `tests/memory_budget.rs`) |
+| Independent reader | `lopdf` (tests) and Poppler `pdfinfo` accept the files; a 120-page file has a valid xref |
+| Maintenance, licence | actively maintained (Typst project), MIT OR Apache-2.0, passes `cargo deny` |
+
+`lopdf` was rejected as the writer because it builds the whole document in memory.
+It stays as a **dev-dependency** reader. No quality or size difference exists
+between the two for JPEG passthrough; the decision rests on memory behaviour.
 
 ## Consequences
 ### Positive

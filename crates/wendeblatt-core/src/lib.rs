@@ -32,6 +32,7 @@ pub mod error;
 pub mod interleave;
 pub mod jpeg;
 pub mod limits;
+pub mod pdf;
 pub mod secret;
 pub mod session;
 

@@ -4,8 +4,9 @@ Decisions are recorded as short ADRs. Status values: **Proposed**, **Accepted**,
 **Accepted – deferred** (decided not to build in v1.0, design constraints fixed),
 **Superseded**. ADRs 0001–0003 were accepted at the owner review (gate G1,
 2026-12-19), together with the findings of the
-[concept review](../reviews/2026-12-19-concept-review.md). ADRs 0005 and 0007 stay
-open until their Phase 0 spikes finish.
+[concept review](../reviews/2026-12-19-concept-review.md). ADR 0005 stays open
+until its Phase 0 spike finishes; ADR 0007 was accepted in v0.1 with the library
+decision (`pdf-writer`).
 
 | No. | Title | Status | Related findings |
 | :--- | :--- | :--- | :--- |
@@ -15,7 +16,7 @@ open until their Phase 0 spikes finish.
 | [0004](0004-session-and-process-model.md) | Session and process model | Accepted | CR-01, CR-02, CR-18–CR-21 |
 | [0005](0005-gui-toolkit.md) | GUI toolkit | Proposed – decided by Phase 0 spike | CR-16, CR-34 |
 | [0006](0006-code-signing-and-distribution.md) | Code signing, notarization and distribution | Accepted | CR-03, CR-14, CR-15, CR-41 |
-| [0007](0007-pdf-assembly-and-image-pipeline.md) | PDF assembly and image pipeline | Proposed – decided by Phase 0 spike (JPEG passthrough principle Accepted) | CR-36, CR-37 |
+| [0007](0007-pdf-assembly-and-image-pipeline.md) | PDF assembly and image pipeline | Accepted (library: `pdf-writer`, v0.1) | CR-36, CR-37 |
 | [0008](0008-scanner-protocol-scope-and-escl-semantics.md) | Scanner protocol scope and eSCL semantics | Accepted | CR-06, CR-10–CR-12, CR-27, CR-35 |
 | [0009](0009-cli-contract.md) | CLI contract | Accepted | CR-18, CR-23, CR-38 |
 | [0010](0010-secret-storage-and-tls-trust.md) | Secret storage and TLS trust | Accepted | CR-14, CR-26, CR-28 |

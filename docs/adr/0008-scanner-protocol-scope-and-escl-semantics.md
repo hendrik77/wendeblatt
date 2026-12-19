@@ -82,6 +82,14 @@ changes a decision above.
   `JobState` values `PendingHeld` and `Stopped` are treated like `Pending`, any other
   unknown `JobState` is a fault. Device-supplied state names are filtered to
   alphanumerics and 48 characters before they reach a message.
+* **Job release (CRV-05):** `EsclJob` sends a best-effort `DELETE {job}` (5 s
+  timeout) when it is dropped on any exit other than a clean end, unless a cancel
+  already did, so errors, limit violations and a caller that gives up never leave the
+  device feeding sheets or busy for the next client. The pass worker also handles
+  `SIGHUP` like `SIGTERM`. `SIGKILL` cannot be handled; the device's own job timeout
+  applies.
+* **Page limit (CRV-06):** `max_pages_per_pass` is checked when one more page
+  arrives, so a pass of exactly that many pages ends cleanly.
 * **`503` on `NextDocument`** is retried every 500 ms within the page timeout (90 s);
   after the timeout it is exit 13 if no page has arrived yet, otherwise exit 12.
   `503` at job creation is retried 3 times with a doubling backoff from 500 ms, then

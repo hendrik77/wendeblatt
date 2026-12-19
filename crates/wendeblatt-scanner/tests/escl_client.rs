@@ -426,6 +426,80 @@ fn page_and_page_count_limits_are_enforced() {
     assert!(matches!(job.next(), Err(ScannerError::Protocol(_))));
 }
 
+/// CRV-06: a pass of exactly `max_pages_per_pass` pages ends cleanly.
+#[test]
+fn a_pass_of_exactly_the_page_limit_is_clean() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1, 3])]));
+    let limits = Limits {
+        max_pages_per_pass: 2,
+        ..Limits::default()
+    };
+    let mut job = scanner(&mock).start_pass(&params(), &limits).unwrap();
+    let (tags, end) = drain(job.as_mut());
+    assert_eq!(tags, vec![1, 3]);
+    assert!(matches!(end, Ok(PassEnd::Clean)), "{end:?}");
+    drop(job);
+    assert_eq!(mock.delete_count(), 0, "a clean end needs no DELETE");
+}
+
+// ---- the job is always released (CRV-05) --------------------------------------
+
+#[test]
+fn dropping_a_job_after_a_page_limit_error_deletes_it() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1, 3, 5])]));
+    let limits = Limits {
+        max_pages_per_pass: 2,
+        ..Limits::default()
+    };
+    let mut job = scanner(&mock).start_pass(&params(), &limits).unwrap();
+    let (_, end) = drain(job.as_mut());
+    assert!(matches!(end, Err(ScannerError::Protocol(_))));
+    assert_eq!(mock.delete_count(), 0);
+    drop(job);
+    assert_eq!(mock.delete_count(), 1);
+}
+
+#[test]
+fn dropping_a_job_after_an_oversized_page_deletes_it() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]));
+    let limits = Limits {
+        max_page_bytes: 1,
+        ..Limits::default()
+    };
+    let mut job = scanner(&mock).start_pass(&params(), &limits).unwrap();
+    assert!(matches!(job.next(), Err(ScannerError::Protocol(_))));
+    drop(job);
+    assert_eq!(mock.delete_count(), 1);
+}
+
+#[test]
+fn dropping_a_job_after_a_jam_or_in_the_middle_deletes_it_once() {
+    let mock = MockScanner::start(Script::new(vec![
+        JobScript::numbered(&[1, 3, 5]).with_jam_at(2),
+        JobScript::numbered(&[1, 3, 5]),
+    ]));
+    let mut job = start(&mock).unwrap();
+    let (_, end) = drain(job.as_mut());
+    assert!(matches!(end, Err(ScannerError::AdfFault(_))));
+    drop(job);
+    assert_eq!(mock.delete_count(), 1);
+
+    // Dropped with pages still to come (the caller gave up): released as well.
+    let mut job = start(&mock).unwrap();
+    assert!(matches!(job.next(), Ok(Step::Page(_))));
+    drop(job);
+    assert_eq!(mock.delete_count(), 2);
+}
+
+#[test]
+fn an_explicitly_cancelled_job_is_not_deleted_twice() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1, 3])]));
+    let mut job = start(&mock).unwrap();
+    job.cancel().unwrap();
+    drop(job);
+    assert_eq!(mock.delete_count(), 1);
+}
+
 #[test]
 fn unreachable_scanner_is_exit_10() {
     // Bind and drop to obtain a port nobody listens on.

@@ -565,6 +565,49 @@ fn sigterm_cancels_the_job_and_exits_with_15() {
 }
 
 #[test]
+fn sighup_cancels_the_job_like_sigterm() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),
+    ]);
+    let mut child = spawn_slow_pass(&env);
+    let sent = std::process::Command::new("kill")
+        .args(["-HUP", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    assert_eq!(child.wait().unwrap().code(), Some(15));
+    assert_eq!(env.mock.delete_count(), 1, "the eSCL job was released");
+    assert_eq!(session_value(&env)["pass1"]["state"], "interrupted");
+}
+
+/// CRV-05: every abnormal end releases the eSCL job (`DELETE`).
+#[test]
+fn a_pass_that_exceeds_the_page_limit_releases_the_scanner_job() {
+    let env = Env::with_config(
+        vec![JobScript::numbered(&fronts(3))],
+        "[limits]\nmax_pages_per_pass = 2\n",
+    );
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 14, "{v}");
+    assert_eq!(env.mock.delete_count(), 1, "the job was deleted");
+    // The valid pages are kept and the scanner is free for a retry.
+    assert_eq!(session_value(&env)["pass1"]["pages"], 2);
+}
+
+/// CRV-06: exactly `max_pages_per_pass` sheets is a clean pass.
+#[test]
+fn a_pass_of_exactly_max_pages_per_pass_is_clean() {
+    let env = Env::with_config(
+        vec![JobScript::numbered(&fronts(2))],
+        "[limits]\nmax_pages_per_pass = 2\n",
+    );
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 2);
+    assert_eq!(env.mock.delete_count(), 0);
+}
+
+#[test]
 fn a_killed_worker_is_recovered_as_interrupted() {
     let env = Env::new(vec![
         JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),

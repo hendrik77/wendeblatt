@@ -194,11 +194,15 @@ impl Http {
     }
 
     fn delete(&self, url: &str) -> Result<Reply, ScannerError> {
+        self.delete_within(url, self.request_timeout)
+    }
+
+    fn delete_within(&self, url: &str, timeout: Duration) -> Result<Reply, ScannerError> {
         let response = self
             .agent
             .delete(url)
             .config()
-            .timeout_global(Some(self.request_timeout))
+            .timeout_global(Some(timeout))
             .build()
             .call()
             .map_err(|e| Self::map_error(&e))?;
@@ -413,6 +417,7 @@ impl ScannerBackend for EsclScanner {
                     cancelled: Arc::new(AtomicBool::new(false)),
                     pages: 0,
                     finished: false,
+                    ended_cleanly: false,
                 }))
             }
             503 => Err(ScannerError::Busy),
@@ -506,6 +511,27 @@ struct EsclJob {
     cancelled: Arc<AtomicBool>,
     pages: u32,
     finished: bool,
+    /// The job ended cleanly (`404`/`410` and a clean status): nothing to release.
+    ended_cleanly: bool,
+}
+
+/// Longest wait for the best-effort `DELETE` when a job is dropped.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
+
+impl Drop for EsclJob {
+    /// Releases the job on the device on every exit that is not a clean end
+    /// (errors, limits, a caller that gives up), so the scanner does not keep
+    /// feeding sheets or stay busy for the next client (CRV-05). Best effort;
+    /// skipped when a cancel already sent the `DELETE`.
+    fn drop(&mut self) {
+        if self.ended_cleanly || self.cancelled.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let _ = self.http.delete_within(
+            &self.job_url,
+            RELEASE_TIMEOUT.min(self.opts.request_timeout),
+        );
+    }
 }
 
 impl EsclJob {
@@ -533,11 +559,6 @@ impl EsclJob {
             if self.is_cancelled() {
                 return Err(ScannerError::Cancelled);
             }
-            if self.pages >= self.limits.max_pages_per_pass {
-                return Err(ScannerError::Protocol(
-                    "the pass exceeds the page limit".into(),
-                ));
-            }
             let reply = match self.http.get(
                 &next_url,
                 self.limits.max_page_bytes,
@@ -552,6 +573,13 @@ impl EsclJob {
             }
             match reply.status {
                 200 => {
+                    // Checked when one more page arrives, not before asking: a pass
+                    // of exactly `max_pages_per_pass` pages ends cleanly (CRV-06).
+                    if self.pages >= self.limits.max_pages_per_pass {
+                        return Err(ScannerError::Protocol(
+                            "the pass exceeds the page limit".into(),
+                        ));
+                    }
                     self.pages += 1;
                     return Ok(Step::Page(reply.body));
                 }
@@ -567,7 +595,10 @@ impl EsclJob {
                         return Err(ScannerError::Cancelled);
                     }
                     match decide_end(status.as_ref(), &self.job_path, self.pages) {
-                        EndDecision::Clean => return Ok(Step::End(PassEnd::Clean)),
+                        EndDecision::Clean => {
+                            self.ended_cleanly = true;
+                            return Ok(Step::End(PassEnd::Clean));
+                        }
                         EndDecision::Empty => return Err(ScannerError::AdfEmpty),
                         EndDecision::Fault(why) => return Err(ScannerError::AdfFault(why)),
                         EndDecision::Retry => {

@@ -89,6 +89,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   `scan wait` reports exit 12 or 14 instead of `session not found` (50).
 - Code review CRV-07: `scan start --session` and `scan pass2` on a running pass exit
   52 (spec A.5), not 13; the session lock is taken before the scanner lock.
+- Code review CRV-05: the eSCL job is deleted on the scanner on every abnormal end of
+  a pass (protocol and limit errors, page-limit error, a caller that gives up) through
+  a drop guard; `SIGHUP` now cancels a pass like `SIGTERM`.
+- Code review CRV-06: a pass of exactly `max_pages_per_pass` pages ends cleanly
+  instead of exit 14.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

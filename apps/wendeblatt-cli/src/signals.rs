@@ -1,6 +1,7 @@
-//! SIGINT and SIGTERM handling for the pass worker (spec 6.2, ADR 0004).
+//! SIGINT, SIGTERM and SIGHUP handling for the pass worker (spec 6.2, ADR 0004).
 //!
-//! The first signal cancels the scanner job (`DELETE {job}`) from a watcher
+//! SIGHUP (closed terminal) is treated like SIGTERM, so the scanner job is
+//! released as well (CRV-05). The first signal cancels the scanner job (`DELETE {job}`) from a watcher
 //! thread, which makes the blocked `next()` return `Cancelled`; the worker then
 //! marks the pass `interrupted`, keeps the pages and exits with 15. A second
 //! signal ends the process at once (the stale-lock recovery of the next command
@@ -10,7 +11,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use wendeblatt_scanner::CancelHandle;
 
@@ -25,7 +26,7 @@ impl Interrupt {
     pub(crate) fn install() -> io::Result<Self> {
         let requested = Arc::new(AtomicBool::new(false));
         let handle: Arc<Mutex<Option<CancelHandle>>> = Arc::new(Mutex::new(None));
-        let mut signals = Signals::new([SIGINT, SIGTERM])?;
+        let mut signals = Signals::new([SIGINT, SIGTERM, SIGHUP])?;
         let (flag, slot) = (Arc::clone(&requested), Arc::clone(&handle));
         std::thread::Builder::new()
             .name("signals".into())

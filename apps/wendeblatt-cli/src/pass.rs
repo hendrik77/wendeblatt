@@ -13,7 +13,7 @@ use wendeblatt_core::ExitCode;
 use wendeblatt_core::config::ColorMode;
 use wendeblatt_core::session::{Manifest, PassNo, PassState, Selection, SessionGuard, SessionId};
 use wendeblatt_scanner::escl::{EsclOptions, EsclScanner};
-use wendeblatt_scanner::{ScanParams, ScannerBackend, ScannerError, Step};
+use wendeblatt_scanner::{ScanParams, ScannerBackend, Step};
 
 use crate::app::{App, now};
 use crate::error::{CliError, CliResult};
@@ -240,7 +240,7 @@ pub(crate) fn run(
                     tracing::info!(session = %id, page = pages, "page stored");
                 }
                 Err(e) => {
-                    let _ = job.cancel();
+                    drop(job); // releases the eSCL job (DELETE) before the bookkeeping
                     return Err(fail(guard, pass, created, keep_empty, e.into(), pages));
                 }
             },
@@ -251,10 +251,8 @@ pub(crate) fn run(
                 break;
             }
             Err(e) => {
-                if matches!(e, ScannerError::Cancelled) {
-                    let _ = job.cancel();
-                }
                 tracing::info!(session = %id, "pass failed: {e}");
+                drop(job); // releases the eSCL job unless a cancel already did
                 return Err(fail(guard, pass, created, keep_empty, e.into(), pages));
             }
         }

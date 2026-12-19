@@ -116,6 +116,10 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   million (was 150 million, up to 600 million). Progressive JPEGs above 16 million
   pixels are refused (exit 14). `image` is a dev-dependency only. New process-level
   memory test `memory_pipeline.rs` (receive, blank detection, PDF; CRV-T2).
+- Code review CRV-11: a new session is created under a staging name and renamed into
+  place when complete, so a concurrent command's housekeeping can no longer make
+  `scan start` fail with exit 52 on a brand-new session (reproduced with three
+  concurrent housekeeping loops).
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

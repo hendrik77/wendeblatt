@@ -25,6 +25,8 @@ pub const WENDEBLATT_HOME_ENV: &str = "WENDEBLATT_HOME";
 const APP_ID: &str = "io.github.hendrik77.wendeblatt";
 /// Name of the cancel request file inside a session directory (`scan cancel`).
 const CANCEL_FILE: &str = "cancel";
+/// Prefix of the name a session directory has while it is being created.
+const STAGING_PREFIX: &str = ".new-";
 /// An orphan directory (no manifest) must be this old before housekeeping removes it.
 const ORPHAN_GRACE: time::Duration = time::Duration::hours(1);
 
@@ -195,24 +197,38 @@ impl SessionStore {
     /// [`Error::Storage`] on I/O errors.
     pub fn create_session(&self, options: Options, now: OffsetDateTime) -> Result<SessionGuard> {
         let id = SessionId::generate()?;
+        // Build the session under a name that no other command looks at (it is not
+        // a session ID), take the lock, write the manifest, and only then move it
+        // into place. Housekeeping of a concurrent command can therefore never lock
+        // a half-created session (CRV-11).
+        let staging = self.sessions_dir().join(format!("{STAGING_PREFIX}{id}"));
         let dir = self.session_dir(&id);
-        create_private_dir(&dir)?;
-        exclude_from_backup(&dir);
-        let lock = open_private_file(&dir.join("lock"))?;
-        if !try_lock(&lock)? {
-            return Err(Error::SessionBusy);
+        let result = (|| -> Result<SessionGuard> {
+            create_private_dir(&staging)?;
+            exclude_from_backup(&staging);
+            let lock = open_private_file(&staging.join("lock"))?;
+            if !try_lock(&lock)? {
+                return Err(Error::SessionBusy);
+            }
+            let mut guard = SessionGuard {
+                dir: staging.clone(),
+                manifest: Manifest::new(id, options, now),
+                lock,
+                limits: self.limits,
+                staged: None,
+            };
+            guard.write_pid()?;
+            guard.persist()?;
+            fs::rename(&staging, &dir)
+                .map_err(|e| Error::storage("moving a new session into place", e))?;
+            guard.dir.clone_from(&dir);
+            sync_dir(&self.sessions_dir())?;
+            Ok(guard)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&staging);
         }
-        let manifest = Manifest::new(id, options, now);
-        let mut guard = SessionGuard {
-            dir,
-            manifest,
-            lock,
-            limits: self.limits,
-            staged: None,
-        };
-        guard.write_pid()?;
-        guard.persist()?;
-        Ok(guard)
+        result
     }
 
     /// Reads a manifest without locking (readers get a consistent snapshot thanks
@@ -377,6 +393,16 @@ impl SessionStore {
                 continue;
             }
             let Ok(id) = SessionId::parse(&name) else {
+                // A session directory that never got its final name (crash while
+                // creating it) is removed after the grace period.
+                if name.starts_with(STAGING_PREFIX)
+                    && fs::metadata(&dir)
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| now - OffsetDateTime::from(t) > ORPHAN_GRACE)
+                    && fs::remove_dir_all(&dir).is_ok()
+                {
+                    report.orphans_removed += 1;
+                }
                 continue;
             };
             let Ok(lock) = open_private_file(&dir.join("lock")) else {

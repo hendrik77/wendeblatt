@@ -87,6 +87,13 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
     a worker that no longer runs its watcher thread (it can still be stopped with
     SIGTERM by the user). The PID stays in the lock file for diagnostics only.
 
+14. **Sessions are created under a staging name (amendment, CRV-11):** a new
+    session is built in `sessions/.new-<id>/` (lock taken, manifest written) and
+    renamed to `sessions/<id>/` last. Housekeeping and `list` ignore names that are
+    not session IDs, so a concurrent command can never lock a half-created session
+    and make the creator fail with exit 52. A staging directory left by a crash is
+    removed by housekeeping after the one hour grace of orphan directories.
+
 ## Consequences
 ### Positive
 * Launcher scripts need no state and no running GUI; AC-10 works headless.

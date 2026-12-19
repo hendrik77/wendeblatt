@@ -539,6 +539,64 @@ fn set_aside_pages_of_a_crashed_restart_are_removed_by_recovery() {
     assert!(!dir.join("pass1.old").exists(), "stale pages are removed");
 }
 
+/// CRV-11: housekeeping of another command must never make the creator of a
+/// brand-new session fail with `SessionBusy`.
+#[test]
+fn creating_sessions_while_another_command_runs_housekeeping_never_reports_busy() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let (_d, store) = store();
+    let stop = Arc::new(AtomicBool::new(false));
+    let hammers: Vec<_> = (0..3)
+        .map(|_| {
+            let (store, stop) = (store.clone(), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    store.housekeeping(now(), 24).unwrap();
+                }
+            })
+        })
+        .collect();
+    let mut guards = Vec::new();
+    for i in 0..2000 {
+        match store.create_session(options(Mode::Simplex), now()) {
+            Ok(g) => guards.push(g),
+            Err(e) => panic!("create_session #{i} failed: {e}"),
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    for h in hammers {
+        h.join().unwrap();
+    }
+    assert_eq!(guards.len(), 2000);
+    // Every session is complete and listable; no staging leftovers.
+    assert_eq!(store.list().unwrap().len(), 2000);
+    let leftovers = fs::read_dir(store.sessions_dir())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+        .count();
+    assert_eq!(leftovers, 0);
+}
+
+#[test]
+fn a_staging_directory_left_by_a_crash_is_removed_after_the_grace_period() {
+    let (_d, store) = store();
+    let stale = store.sessions_dir().join(".new-01ma87encwte6x24nt5sdthjdm");
+    fs::create_dir(&stale).unwrap();
+    fs::write(stale.join("lock"), b"").unwrap();
+    let r = store.housekeeping(now(), 24).unwrap();
+    assert_eq!(
+        r.orphans_removed, 0,
+        "young staging directories are left alone"
+    );
+    assert!(stale.exists());
+    let r = store.housekeeping(now() + Duration::hours(2), 24).unwrap();
+    assert_eq!(r.orphans_removed, 1);
+    assert!(!stale.exists());
+}
+
 #[test]
 fn failed_update_leaves_memory_and_disk_unchanged() {
     let (_d, store) = store();

@@ -639,11 +639,11 @@ Consequences:
   If Tailscale is down, upload fails with exit 30 (`paperless_unreachable`) and
   the session and PDF are kept for a later `send`; `doctor` hints at Tailscale
   when the server host is a `*.ts.net` name or a `100.64.0.0/10` address.
-  Recommended: HTTPS with a `tailscale cert` certificate
-  (`https://dune.<tailnet>.ts.net`). A plain `http://` MagicDNS URL is acceptable
-  inside the tailnet (WireGuard-encrypted) but needs the per-server
-  `allow_insecure_http` opt-in. Exact scheme and port are to be recorded before
-  v0.2.
+  Confirmed setup: **HTTPS on the MagicDNS name with a non-default port**
+  (`https://dune.<tailnet>.ts.net:<port>`; the exact host is kept out of this
+  public repository). No custom CA and no `http` opt-in are needed. The server
+  entry takes the base URL only; `server add` must strip a pasted web-UI path
+  such as `/dashboard` (or reject it with a hint) and append `/api/` itself.
 * **Local Network permission** must be granted per responsible app (Terminal,
   Raycast, Tinycast, later the GUI) on each MacBook; tested in Phase 0.
 

@@ -624,7 +624,7 @@ The owner's setup, used for Phase 0 tests and gate G2:
 | --- | --- |
 | Scanner | Epson EcoTank (model to be confirmed in Phase 0) next to the desk, on the home Wi-Fi only. **Not** on Tailscale; scanning always happens on the local network, so mDNS discovery is the primary path and a manual URL the fallback. |
 | Paperless-ngx | Homelab server `dune` on the same local network. **Always reached via Tailscale** (MagicDNS name), at home and when travelling; at home Tailscale normally uses a direct LAN path. |
-| Clients | Three MacBooks, two macOS users; both users may scan. Tailscale runs on the MacBooks and on `dune`. |
+| Clients | Three MacBooks: two used by the owner, one by a second user; both users may scan. Tailscale runs on the MacBooks and on `dune`. |
 
 Consequences:
 * **Per-user state:** config, sessions, logs and the Keychain token are per macOS

@@ -6,7 +6,7 @@
 | **Reviewer** | Claude (Sonnet), independent code review (did not write the code) |
 | **Scope** | `git diff 7b96df9..HEAD -- crates apps Cargo.toml deny.toml .github rust-toolchain.toml` (branch `claude/brave-albattani-olz5rx`, reviewed at `993839f`, 54 files, about 13,100 lines) |
 | **Requirements** | `docs/SPECIFICATION.md` v1.5 (sections 5 to 10, Appendix A), ADR 0004, 0007, 0008, 0009, 0011, 0013, 0014 |
-| **Status** | Complete. Source code not modified, nothing committed by the reviewer. 12 findings plus 3 test-quality notes (1 High, 4 Medium, 7 Low). No Critical finding. |
+| **Status** | Complete; all findings resolved, see section 5. Source code was not modified by the reviewer. 12 findings plus 3 test-quality notes (1 High, 4 Medium, 7 Low). No Critical finding. |
 
 ## 1. Summary
 
@@ -131,3 +131,32 @@ Security
 
 Reproducers (all removed; nothing in the source tree was changed): CLI runs against the standalone mock scanner for
 CRV-01, 03, 07, 10, 11; a temporary integration test for CRV-04, 05, 06, 08, 12 and a 12000 x 12000 JPEG for CRV-02.
+
+## 5. Resolution (developer, 2026-12-19)
+
+Every CONFIRMED finding got a failing regression test first (checked against the old code), then the fix. Commits are on
+branch `claude/brave-albattani-olz5rx`. Quality commands after the last commit: `cargo fmt --all --check`, `cargo clippy
+--workspace --all-targets -- -D warnings`, `cargo test --workspace` (three runs, 240 tests, no flake),
+`cargo check --workspace --target aarch64-apple-darwin`, `cargo deny check`, `cargo audit`,
+`cargo +1.89 check --workspace --all-targets --locked`: all clean.
+
+| ID | Resolution | Commit | Decision and notes |
+| :--- | :--- | :--- | :--- |
+| CRV-01 | Fixed | `b6d14fc` | Not "create job first" but a stronger rule: a restart sets the old pages aside (`passN.old/`) and remembers the manifest; they are deleted when the first new page is stored. Any failure or cancel before that restores the session exactly (also covers an empty feeder reported after job creation, a jam at page 1, and the dropped `--no-back` alignment). A.3 P6 and ADR 0004 item 11 amended. Tests: `a_restart_that_fails_at_job_creation_keeps_the_old_pages`, `a_failed_pass_2_start_keeps_a_stored_no_back_alignment`, core `restart_sets_old_pages_aside_and_restores_them_on_failure`. |
+| CRV-02 | Fixed | `14aa2c8` | Dependency-light option: `jpeg-decoder` (no default features) with DCT scaling replaces the full `image` decode (and `image` becomes dev-only), so the release tree has one decoder crate fewer. Default `max_pixels` 64 Mpx (A4 at 600 dpi colour 35 Mpx allowed), ceiling 150 Mpx. Measured peak for a limit-sized page: about 22 MiB (570 MB before). Progressive JPEGs keep all coefficients, so above 16 Mpx they are refused (exit 14). ADR 0008, 0011, spec 10.8 amended. Test: `memory_pipeline.rs`. |
+| CRV-03 | Fixed | `7746c10` | Chosen design: no PID signalling at all. `scan cancel` creates `<session>/cancel`; the worker clears leftovers at start and watches it (100 ms). Needs no `/proc`, `libproc` or `unsafe`; the CLI's `nix` dependency is gone. ADR 0004 item 13, spec A.4, ADR 0009. Test: `scan_cancel_does_not_signal_the_pid_found_in_the_lock_file` (victim process survives), `a_stale_cancel_request_does_not_cancel_the_next_pass`. |
+| CRV-04 | Fixed | `b6d14fc`, `9f39878` | A detached worker keeps a zero-page session after the handshake; `scan wait` returns 12/14/15. Foreground runs still remove an empty new session. `9f39878` makes "new state + `last_error`" one manifest write (an intermittent `wait` result was found while testing). Test: `wait_reports_a_jam_at_page_1_of_a_detached_pass_with_exit_12`. |
+| CRV-05 | Fixed | `e17c2a9` | `Drop` guard on the eSCL job (best-effort `DELETE`, 5 s) unless the job ended cleanly or was cancelled; SIGHUP handled like SIGTERM. SIGKILL cannot be handled (documented in ADR 0008). Tests in `escl_client.rs` and `a_pass_that_exceeds_the_page_limit_releases_the_scanner_job`, `sighup_cancels_the_job_like_sigterm`. |
+| CRV-06 | Fixed | `e17c2a9` | Limit checked when a page arrives. Tests: `a_pass_of_exactly_the_page_limit_is_clean` (client) and `a_pass_of_exactly_max_pages_per_pass_is_clean` (CLI). |
+| CRV-07 | Fixed | `b6d14fc` | Session lock before scanner lock for an existing session; exit 13 stays for a different session. Spec A.4 lock order. Test: `start_and_pass2_on_a_running_session_are_exit_52_not_13`. |
+| CRV-08 | Fixed | `30d3cb4` | `wendeblatt_core::text::printable` (control and bidi characters replaced, length capped) applied to XML protocol errors, make and model, document formats, HTTP client errors and again in `From<ScannerError> for CliError`. Tests: `hostile_root_element_names_are_neutralised_in_messages`, `make_and_model_is_printable_and_short`. |
+| CRV-09 | Fixed | `870bdb5` | Decision: 0600 by default (the document is confidential, spec 10.4), no opt-out flag (the user can `chmod`); existing target refused (exit 2) unless `--force`. Spec 9.1 and 10.4 amended; the old test that asserted the umask was replaced. |
+| CRV-10 | Fixed | `3ad8c08` | New directories exactly 0700; existing ones are never chmod'ed and are refused (exit 60) if symlink, foreign owner or group/other-writable. Mode 0755 of a user-chosen directory is accepted unchanged (inner session data stays 0700/0600). Spec 10.4, ADR 0004 item 12. |
+| CRV-11 | Fixed (reproduced) | `698c472` | Reproduced reliably with three concurrent housekeeping loops (the review's single loop never hit the window). Sessions are built in `sessions/.new-<id>/` and renamed last; stale staging directories are removed after the one hour grace. ADR 0004 item 14. |
+| CRV-12 | Half fixed, half decision | `0cd9bd4` | Failed directory `fsync` after a successful rename is now a logged warning (unit test with an injected failing sync). Cancel latency on a device that ignores `DELETE` is **a decision**: re-asking `NextDocument` on a second connection could swallow a sheet, so the client keeps relying on `DELETE`; `scan cancel` waits up to 100 s (was 30 s); the question is a Phase 0 item (spec 16, ADR 0008). |
+| CRV-T1 | Fixed | `5b4f725` | AC-23 test runs a real detached pass and checks no second session or job, and that the running pass completes. |
+| CRV-T2 | Fixed | `14aa2c8` | `memory_pipeline.rs`: limit-sized page and 100 A4 pages through `add_page` (blank detection) and PDF export, peak RSS via `VmHWM` with `clear_refs` reset. In-process rather than a child-process sampler; it covers the same code path. |
+| CRV-T3 | Fixed | with each fix, `5b4f725` | Failure-path tests: failed restart, jam at page 1 (detached), exact page limit, `DELETE` on protocol error, exit 52, non-JPEG first page, stale PID content, stale cancel file. The `< 700 ms` assertion was removed (structural check instead). |
+
+Repository hygiene: `apps/wendeblatt-cli/tests/zz_review_tmp.rs` was already removed from the tree by `e31dbf0`; it remains in
+the history of `d492635` only.

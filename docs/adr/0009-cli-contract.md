@@ -99,10 +99,15 @@ doctor) without specifying them.
   worker watches it, A.4) and waits up to 100 s for the pass to leave `running`. If
   nothing runs it reports `cancelled: false`. It sends no signal (code review
   CRV-03; the first implementation signalled the PID in the lock file).
-* **Failed first pass:** a session that `scan start` created and that holds no page
-  is removed again after any failure except a cancel (a cancel with no page keeps it, as
-  the user asked for it to stay intact), so a failed start never leaves an active
-  session that would make `--session` mandatory.
+* **Failed first pass:** in a **foreground** run, a session that `scan start`
+  created and that holds no page is removed again after any failure except a cancel
+  (a cancel with no page keeps it, as the user asked for it to stay intact), so a
+  failed start never leaves an active session that would make `--session` mandatory.
+  A **detached** worker keeps such a session once it has sent the "ready" handshake
+  (code review CRV-04): the failure arrives later, and `scan wait` must be able to
+  report its recorded exit code (12, 14, 15) rather than `session not found`. A
+  failed or cancelled pass that has stored no page restores the session as it was
+  before the start (spec A.3 P6, ADR 0004 item 11).
 * **`session purge`** needs one of `--session`, `--all` or `--expired`.
 * Usage errors found by the argument parser are exit 2 and, with `--json`, the
   standard envelope on stdout.

@@ -13,6 +13,7 @@ use std::fmt::Write;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use wendeblatt_core::Limits;
+use wendeblatt_core::text::printable;
 
 use crate::{Capabilities, ScanParams, ScannerError};
 
@@ -49,8 +50,10 @@ impl Node {
     }
 }
 
+/// A protocol error. The message may quote the document, so it is made printable
+/// first (CRV-08).
 fn protocol(message: impl Into<String>) -> ScannerError {
-    ScannerError::Protocol(message.into())
+    ScannerError::Protocol(printable(&message.into(), 200))
 }
 
 fn local_name(raw: &str) -> String {
@@ -236,14 +239,12 @@ pub(crate) fn parse_capabilities(
     if root.name != "ScannerCapabilities" {
         return Err(protocol(format!(
             "expected ScannerCapabilities, got {}",
-            root.name.chars().take(40).collect::<String>()
+            printable(&root.name, 40)
         )));
     }
     let mut caps = Capabilities {
         uuid: root.child_text("UUID").map(normalise_uuid),
-        make_and_model: root
-            .child_text("MakeAndModel")
-            .map(|s| s.chars().take(80).collect()),
+        make_and_model: root.child_text("MakeAndModel").map(|s| printable(s, 80)),
         ..Capabilities::default()
     };
     let adf = root.child("Adf");
@@ -286,7 +287,7 @@ pub(crate) fn parse_capabilities(
                 {
                     let text = f.text();
                     if !text.is_empty() && text.len() <= 64 {
-                        push_unique(&mut caps.document_formats, text.to_string());
+                        push_unique(&mut caps.document_formats, printable(text, 64));
                     }
                 }
             }
@@ -322,7 +323,7 @@ pub(crate) fn parse_status(bytes: &[u8], limits: &Limits) -> Result<StatusInfo, 
     if root.name != "ScannerStatus" {
         return Err(protocol(format!(
             "expected ScannerStatus, got {}",
-            root.name.chars().take(40).collect::<String>()
+            printable(&root.name, 40)
         )));
     }
     let mut info = StatusInfo {
@@ -515,5 +516,38 @@ mod tests {
             None,
         );
         assert!(colour.contains("RGB24") && !colour.contains("ScanRegions"));
+    }
+    /// CRV-08: device-controlled text never reaches a message with control
+    /// characters (terminal escape sequences).
+    #[test]
+    fn hostile_root_element_names_are_neutralised_in_messages() {
+        let limits = Limits::default();
+        let hostile = "A\u{1b}]0;pwned\u{7}B\u{202e}C";
+        let doc = format!("<{hostile}/>");
+        for result in [
+            parse_capabilities(doc.as_bytes(), &limits).map(|_| ()),
+            parse_status(doc.as_bytes(), &limits).map(|_| ()),
+        ] {
+            let Err(ScannerError::Protocol(message)) = result else {
+                panic!("a foreign root element must be a protocol error");
+            };
+            assert!(
+                !message.chars().any(|c| c.is_control() || c == '\u{202e}'),
+                "control characters in {message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn make_and_model_is_printable_and_short() {
+        let doc = format!(
+            "<ScannerCapabilities><MakeAndModel>Evil\u{1b}[2J\u{7}{}</MakeAndModel></ScannerCapabilities>",
+            "x".repeat(500)
+        );
+        let caps = parse_capabilities(doc.as_bytes(), &Limits::default()).unwrap();
+        let model = caps.make_and_model.unwrap();
+        assert!(!model.chars().any(char::is_control), "{model:?}");
+        assert!(model.chars().count() <= 80);
+        assert!(model.starts_with("Evil"));
     }
 }

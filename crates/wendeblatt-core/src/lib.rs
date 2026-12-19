@@ -8,6 +8,7 @@
 //! * [`config`]: the `config.toml` model (ADR 0011).
 //! * [`error`]: error type and the exit-code table of spec 9.3.
 //! * [`secret`]: the `Secret` wrapper for tokens (ADR 0010).
+//! * [`text`]: making text from untrusted devices safe to print.
 //!
 //! The crate contains no macOS-specific dependency except an optional extended
 //! attribute on the session store, behind `cfg(target_os = "macos")`.
@@ -35,6 +36,7 @@ pub mod limits;
 pub mod pdf;
 pub mod secret;
 pub mod session;
+pub mod text;
 
 pub use error::{Error, ExitCode, Result};
 pub use limits::Limits;

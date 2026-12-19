@@ -94,6 +94,11 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   a drop guard; `SIGHUP` now cancels a pass like `SIGTERM`.
 - Code review CRV-06: a pass of exactly `max_pages_per_pass` pages ends cleanly
   instead of exit 14.
+- Code review CRV-08: text that a scanner controls (XML root element name, make and
+  model, document formats, HTTP error text) is made printable (control and bidi
+  characters replaced, length capped) before it reaches a message
+  (`wendeblatt_core::text::printable`), so a rogue device cannot set the terminal
+  title or inject escape sequences.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

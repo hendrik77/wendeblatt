@@ -2,6 +2,7 @@
 //! and optional structured details for `--json` (`error.details`).
 
 use serde_json::{Value, json};
+use wendeblatt_core::text::printable;
 use wendeblatt_core::{Error, ExitCode};
 use wendeblatt_scanner::ScannerError;
 
@@ -114,7 +115,8 @@ impl From<Error> for CliError {
 
 impl From<ScannerError> for CliError {
     fn from(e: ScannerError) -> Self {
-        CliError::new(e.exit_code(), e.to_string())
+        // Scanner messages can quote device-controlled text (CRV-08).
+        CliError::new(e.exit_code(), printable(&e.to_string(), 300))
     }
 }
 

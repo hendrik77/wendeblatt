@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use ureq::http::Uri;
 use wendeblatt_core::Limits;
+use wendeblatt_core::text::printable;
 
 use crate::{
     CancelHandle, Capabilities, PassEnd, ScanJob, ScanParams, ScannerBackend, ScannerError, Step,
@@ -141,7 +142,7 @@ impl Http {
             | ureq::Error::ConnectionFailed
             | ureq::Error::HostNotFound
             | ureq::Error::Io(_) => ScannerError::Unreachable(e.to_string()),
-            other => ScannerError::Protocol(other.to_string()),
+            other => ScannerError::Protocol(printable(&other.to_string(), 200)),
         }
     }
 

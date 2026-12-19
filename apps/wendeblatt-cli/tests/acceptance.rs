@@ -829,3 +829,41 @@ fn export_refuses_to_overwrite_without_force() {
     assert_eq!(code, 0, "{v}");
     assert_eq!(pdf_tags(&out), vec![1, 3]);
 }
+
+// ---- store root hygiene (CRV-10) -------------------------------------------------
+
+#[test]
+fn an_existing_store_root_is_not_chmodded_and_a_loose_one_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new(vec![JobScript::numbered(&[1])]);
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    std::fs::create_dir(env.home()).unwrap();
+    std::fs::set_permissions(env.home(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(env.code(&["session", "list"]), 0);
+    assert_eq!(
+        mode(&env.home()),
+        0o755,
+        "a user-chosen directory keeps its mode"
+    );
+    assert_eq!(mode(&env.home().join("sessions")), 0o700);
+
+    std::fs::set_permissions(env.home(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let (code, v) = env.json(&["session", "list"]);
+    assert_eq!(code, 60, "{v}");
+    assert_eq!(mode(&env.home()), 0o777, "refused, not modified");
+
+    std::fs::set_permissions(env.home(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let link = env.dir.path().join("link");
+    std::os::unix::fs::symlink(env.home(), &link).unwrap();
+    let out = env
+        .command()
+        .env("WENDEBLATT_HOME", &link)
+        .args(["--json", "session", "list"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(60),
+        "a symlinked store root is refused"
+    );
+}

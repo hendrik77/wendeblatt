@@ -69,6 +69,13 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
     * An existing session is locked before the scanner (exit 52 on a running
       pass); a new session takes the scanner lock first (exit 13).
 
+12. **Store directory checks (amendment, CRV-10):** new directories are created
+    `0700`; an existing store root, `sessions/` or `locks/` is never chmod'ed.
+    It is refused with exit 60 when it is a symlink, owned by another user or
+    writable by group or others. This removes the surprise of
+    `WENDEBLATT_HOME=<shared dir>` silently becoming `0700`, at the cost of a
+    clear error for a loose directory.
+
 ## Consequences
 ### Positive
 * Launcher scripts need no state and no running GUI; AC-10 works headless.

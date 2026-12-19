@@ -102,6 +102,9 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - Code review CRV-09: `export -o` now creates the PDF with mode 0600 (it was the
   umask, typically 0644) and refuses to replace an existing file unless `--force` is
   given (exit 2). Spec 9.1 and 10.4 amended.
+- Code review CRV-10: an existing store directory (for example a `WENDEBLATT_HOME`
+  chosen by the user) is no longer chmod'ed to 0700; a symlink, a foreign owner or a
+  group/other-writable directory is refused with exit 60.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

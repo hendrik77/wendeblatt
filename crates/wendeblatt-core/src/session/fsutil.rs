@@ -21,15 +21,54 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 /// Marker inside temporary file names; housekeeping removes leftovers.
 pub(crate) const TMP_MARKER: &str = ".tmp-";
 
-/// Creates `dir` (and parents) with mode `0700` and forces the mode of `dir` itself.
+/// Makes sure `dir` exists as a private directory.
+///
+/// * A directory that does not exist is created (with its parents) and `dir`
+///   itself gets exactly mode `0700`, whatever the umask.
+/// * A directory that exists is **not modified** (it may be a folder the user
+///   chose, such as a shared one): it is accepted if it is a real directory (not
+///   a symlink), owned by the current user and not writable by group or others.
+///   Anything else is refused with [`Error::Config`] (CRV-10).
 pub(crate) fn create_private_dir(dir: &Path) -> Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(|e| Error::storage("creating a private directory", e))?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-        .map_err(|e| Error::storage("restricting directory permissions", e))
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)
+            .map_err(|e| Error::storage("creating a private directory", e))?;
+    }
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| Error::storage("restricting directory permissions", e)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => check_existing_dir(dir),
+        Err(e) => Err(Error::storage("creating a private directory", e)),
+    }
+}
+
+fn check_existing_dir(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let meta = fs::symlink_metadata(dir)
+        .map_err(|e| Error::storage("inspecting a private directory", e))?;
+    let refuse = |why: &str| {
+        Err(Error::Config(format!(
+            "{} {why}; choose another location (WENDEBLATT_HOME) or fix it",
+            dir.display()
+        )))
+    };
+    if meta.file_type().is_symlink() {
+        return refuse("is a symbolic link");
+    }
+    if !meta.is_dir() {
+        return refuse("is not a directory");
+    }
+    if meta.uid() != nix::unistd::geteuid().as_raw() {
+        return refuse("belongs to another user");
+    }
+    if meta.mode() & 0o022 != 0 {
+        return refuse("is writable by group or others");
+    }
+    Ok(())
 }
 
 /// Opens (creating if needed) a file with mode `0600` for read and write.
@@ -159,17 +198,63 @@ mod tests {
         assert_eq!(mode, 0o600);
     }
 
+    fn mode(p: &Path) -> u32 {
+        fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
     #[test]
-    fn private_dir_mode_is_0700_even_if_it_existed() {
+    fn a_new_private_dir_is_0700_whatever_the_umask() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path().join("a/b");
-        fs::create_dir_all(&d).unwrap();
+        create_private_dir(&d).unwrap();
+        assert_eq!(mode(&d), 0o700);
+        // Idempotent.
+        create_private_dir(&d).unwrap();
+        assert_eq!(mode(&d), 0o700);
+    }
+
+    /// CRV-10: an existing directory chosen by the user is not chmod'ed.
+    #[test]
+    fn an_existing_dir_is_left_alone_not_forced_to_0700() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("shared");
+        fs::create_dir(&d).unwrap();
         fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
         create_private_dir(&d).unwrap();
         assert_eq!(
-            fs::metadata(&d).unwrap().permissions().mode() & 0o777,
-            0o700
+            mode(&d),
+            0o755,
+            "the mode of a pre-existing directory stays"
         );
+    }
+
+    #[test]
+    fn an_existing_dir_writable_by_others_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [0o770, 0o707, 0o777] {
+            let d = dir.path().join(format!("w{bad:o}"));
+            fs::create_dir(&d).unwrap();
+            fs::set_permissions(&d, fs::Permissions::from_mode(bad)).unwrap();
+            let err = create_private_dir(&d).unwrap_err();
+            assert!(matches!(err, Error::Config(_)), "{err}");
+            assert_eq!(mode(&d), bad, "refused, and not modified");
+        }
+    }
+
+    #[test]
+    fn a_symlinked_dir_or_a_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(matches!(
+            create_private_dir(&link).unwrap_err(),
+            Error::Config(_)
+        ));
+        let file = dir.path().join("file");
+        fs::write(&file, b"x").unwrap();
+        assert!(create_private_dir(&file).is_err());
     }
 
     #[test]

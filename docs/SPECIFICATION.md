@@ -652,7 +652,12 @@ Consequences:
 
 ### 10.4 Local data hygiene
 * Session store as in 6.1; permissions `0700`/`0600`; no iCloud or Time Machine
-  inclusion; purge rules as in 6.4.
+  inclusion; purge rules as in 6.4. Directories the tool **creates** get exactly
+  `0700`. A store directory that **already exists** (for example a
+  `WENDEBLATT_HOME` the user chose) is never chmod'ed; it is refused (exit 60) if
+  it is a symlink, belongs to another user or is writable by group or others.
+  Everything inside it (session directories, pages, manifests) is `0700`/`0600`
+  regardless (code review CRV-10).
 * **Exported documents are confidential:** `export -o` creates the file with mode
   `0600` regardless of the umask (the user may `chmod` it afterwards) and refuses to
   replace an existing file unless `--force` is given (exit 2); replacement is

@@ -27,6 +27,10 @@ miniz_oxide = "0.9"
 # JPEG decoding for blank detection only; everything else disabled.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
+# Effective user ID (safe API) to verify who owns the store directories (CRV-10);
+# already in the tree through the CLI.
+nix = { version = "0.32", default-features = false, features = ["user"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Time Machine backup-exclusion attribute on the session store (macOS only).
 xattr = "1"

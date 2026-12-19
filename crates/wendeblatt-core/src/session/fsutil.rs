@@ -112,7 +112,19 @@ fn tmp_path(target: &Path) -> Result<PathBuf> {
 /// Writes `bytes` to `target` atomically: temp file (mode `0600`) in the same
 /// directory, `fsync`, `rename`, directory `fsync`. A crash leaves either the old
 /// file or the new one, plus possibly a temp file that housekeeping removes.
+///
+/// If only the final directory `fsync` fails, the new file is already in place, so
+/// the write is reported as a success (with a warning): failing here would make
+/// callers roll back state that the disk already has (CRV-12).
 pub(crate) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic_with(target, bytes, sync_dir)
+}
+
+fn write_atomic_with(
+    target: &Path,
+    bytes: &[u8],
+    sync_parent: impl Fn(&Path) -> Result<()>,
+) -> Result<()> {
     let tmp = tmp_path(target)?;
     let result = (|| -> std::io::Result<()> {
         let mut f = OpenOptions::new()
@@ -128,8 +140,10 @@ pub(crate) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
         let _ = fs::remove_file(&tmp);
         return Err(Error::storage("writing a file atomically", e));
     }
-    if let Some(parent) = target.parent() {
-        sync_dir(parent)?;
+    if let Some(parent) = target.parent()
+        && let Err(e) = sync_parent(parent)
+    {
+        tracing::warn!("the file is in place but its directory could not be synced: {e}");
     }
     Ok(())
 }
@@ -255,6 +269,24 @@ mod tests {
         let file = dir.path().join("file");
         fs::write(&file, b"x").unwrap();
         assert!(create_private_dir(&file).is_err());
+    }
+
+    /// CRV-12: a failing directory sync after a successful rename is not an error.
+    #[test]
+    fn a_failed_directory_sync_after_the_rename_is_not_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("manifest.json");
+        let failing = |_: &Path| -> Result<()> {
+            Err(Error::storage(
+                "syncing a directory",
+                std::io::Error::other("EIO"),
+            ))
+        };
+        write_atomic_with(&target, b"new", failing).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        // A failure before the rename still is an error and leaves no temp file.
+        let missing = dir.path().join("no-such-dir/x");
+        assert!(write_atomic_with(&missing, b"x", sync_dir).is_err());
     }
 
     #[test]

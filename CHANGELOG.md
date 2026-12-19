@@ -120,6 +120,9 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   place when complete, so a concurrent command's housekeeping can no longer make
   `scan start` fail with exit 52 on a brand-new session (reproduced with three
   concurrent housekeeping loops).
+- Code review CRV-12: a failing directory `fsync` after a successful atomic rename is
+  logged instead of failing the write (the file is already in place, and callers
+  rolled back state that the disk had). `scan cancel` waits for a slow device.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

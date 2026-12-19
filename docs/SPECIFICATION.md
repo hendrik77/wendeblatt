@@ -845,7 +845,9 @@ context: 10.3, ADR 0014.
 
 * Exact scanner model and ET-3750 behaviour: eSCL traces (capabilities, status,
   full ADF job, ADF empty at start, jam, cancel), paper path, back-side order and
-  rotation, whether `404` or `410` ends a job, `409`/`503` behaviour.
+  rotation, whether `404` or `410` ends a job, `409`/`503` behaviour, and whether a
+  blocked `NextDocument` returns promptly after `DELETE {job}` (the client relies on
+  it; `scan cancel` waits up to 100 s otherwise, CRV-12).
 * Paperless-ngx: API version value (5 assumed), lowest 2.x release supporting it,
   current task schema, via the contract test.
 * macOS: Local Network prompt attribution from Terminal, Raycast, Tinycast and the

@@ -1359,6 +1359,7 @@ dependencies = [
  "thiserror",
  "time",
  "toml",
+ "tracing",
  "xattr",
  "zeroize",
 ]

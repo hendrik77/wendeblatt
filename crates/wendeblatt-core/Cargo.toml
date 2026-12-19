@@ -20,6 +20,8 @@ getrandom = "0.4"
 sha2 = "0.11"
 # Secret type: wipe memory on drop.
 zeroize = "1"
+# Warning when a directory sync fails after a successful rename (CRV-12).
+tracing.workspace = true
 # Low-level PDF object serialisation (ADR 0007, spike result).
 pdf-writer = "0.16"
 # zlib/Flate for lossless raw (1-bit, greyscale) page images.

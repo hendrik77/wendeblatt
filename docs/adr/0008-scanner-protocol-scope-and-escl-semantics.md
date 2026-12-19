@@ -91,6 +91,11 @@ changes a decision above.
   device feeding sheets or busy for the next client. The pass worker also handles
   `SIGHUP` like `SIGTERM`. `SIGKILL` cannot be handled; the device's own job timeout
   applies.
+* **Cancel latency (CRV-12, decision):** cancelling relies on `DELETE {job}` making a
+  blocked `NextDocument` return. The mock does; whether the ET-3750 does is a Phase 0
+  fixture. A second connection with short timeouts that re-asks `NextDocument` is
+  **not** used: two outstanding page requests could swallow a sheet. Until measured,
+  `scan cancel` waits up to 100 s (page timeout plus margin) before reporting exit 52.
 * **Page limit (CRV-06):** `max_pages_per_pass` is checked when one more page
   arrives, so a pass of exactly that many pages ends cleanly.
 * **`503` on `NextDocument`** is retried every 500 ms within the page timeout (90 s);

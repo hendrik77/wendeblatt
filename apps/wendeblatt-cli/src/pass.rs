@@ -10,8 +10,10 @@
 
 use serde_json::json;
 use wendeblatt_core::ExitCode;
-use wendeblatt_core::config::ColorMode;
-use wendeblatt_core::session::{Manifest, PassNo, PassState, Selection, SessionGuard, SessionId};
+use wendeblatt_core::config::{ColorMode, ProfileConfig};
+use wendeblatt_core::session::{
+    Manifest, PassNo, PassState, ScannerLock, Selection, SessionGuard, SessionId,
+};
 use wendeblatt_scanner::escl::{EsclOptions, EsclScanner};
 use wendeblatt_scanner::{ScanParams, ScannerBackend, Step};
 
@@ -137,6 +139,33 @@ pub(crate) fn effective_force(
     }
 }
 
+/// Takes the locks and returns the locked session, whether this run created it, and
+/// the scanner lock. An existing session is locked first: a start or restart on a
+/// running pass is exit 52 (A.5, P7), not 13. A new session takes the scanner lock
+/// first (exit 13), then creates itself.
+fn acquire(
+    app: &App,
+    args: &PassArgs,
+    target: &ScannerTarget,
+    profile: Option<&ProfileConfig>,
+) -> CliResult<(SessionGuard, bool, ScannerLock)> {
+    let existing = match (&args.kind, &args.session) {
+        (Kind::Start { .. }, None) => None,
+        (Kind::Start { .. }, Some(id)) => Some(id.clone()),
+        (Kind::Pass2, _) => Some(app.store.select(Selection::Active, args.session.as_ref())?),
+    };
+    if let Some(sid) = existing {
+        let guard = app.store.open_locked(&sid, now())?;
+        let lock = app.store.lock_scanner(&target.key)?;
+        return Ok((guard, false, lock));
+    }
+    let lock = app.store.lock_scanner(&target.key)?;
+    let options = profile
+        .ok_or_else(|| CliError::new(ExitCode::Internal, "profile missing"))?
+        .session_options(Some(target.key.clone()));
+    Ok((app.store.create_session(options, now())?, true, lock))
+}
+
 /// Runs one pass. `on_ready` is called once the scanner accepted the job and the
 /// pass is `running` (the detached parent waits for it).
 pub(crate) fn run(
@@ -175,25 +204,8 @@ pub(crate) fn run(
     };
     let scanner = EsclScanner::new(&target.url, EsclOptions::default())?;
 
-    // 2. Locks. An existing session is locked first: a start or restart on a
-    //    running pass is exit 52 (A.5, P7), not 13. A new session takes the
-    //    scanner lock first (exit 13), then creates itself.
-    let existing = match (&args.kind, &args.session) {
-        (Kind::Start { .. }, None) => None,
-        (Kind::Start { .. }, Some(id)) => Some(id.clone()),
-        (Kind::Pass2, _) => Some(app.store.select(Selection::Active, args.session.as_ref())?),
-    };
-    let (mut guard, created, _scanner_lock) = if let Some(sid) = existing {
-        let guard = app.store.open_locked(&sid, now())?;
-        let lock = app.store.lock_scanner(&target.key)?;
-        (guard, false, lock)
-    } else {
-        let lock = app.store.lock_scanner(&target.key)?;
-        let options = profile
-            .ok_or_else(|| CliError::new(ExitCode::Internal, "profile missing"))?
-            .session_options(Some(target.key.clone()));
-        (app.store.create_session(options, now())?, true, lock)
-    };
+    // 2. Locks.
+    let (mut guard, created, _scanner_lock) = acquire(app, args, &target, profile)?;
     let id = guard.manifest().id.clone();
     if guard.manifest().options.color_mode == ColorMode::Bw {
         eprintln!(

@@ -109,6 +109,13 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   lock file (it survives a SIGKILL and can be reused by an unrelated process). It now
   creates a cancel request file that the worker watches; the `nix` dependency of the
   CLI is gone. `scan cancel` waits up to 100 s (was 30 s) for the worker to stop.
+- Code review CRV-02: page analysis decodes JPEGs at reduced scale (`jpeg-decoder`
+  DCT scaling, luma only) instead of a full RGB decode, so a page of the pixel limit
+  needs about 22 MiB instead of several hundred (measured). The default `max_pixels` is now
+  64 million (A4 at 600 dpi in colour is 35 million) and configurable up to 150
+  million (was 150 million, up to 600 million). Progressive JPEGs above 16 million
+  pixels are refused (exit 14). `image` is a dev-dependency only. New process-level
+  memory test `memory_pipeline.rs` (receive, blank detection, PDF; CRV-T2).
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

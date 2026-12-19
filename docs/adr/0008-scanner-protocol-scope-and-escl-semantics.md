@@ -61,8 +61,8 @@ device certificate. mDNS does not cross Tailscale.
    when offered. The threat is documented in
    [ADR 0014](0014-threat-model.md). Wendeblatt does not detect "trusted" networks.
 7. **Untrusted input:** XML parser without DTD or entity expansion; initial caps
-   (tuned in v0.1): response body 1 MiB for XML, 64 MiB per page file, 150 million
-   pixels per page, 500 pages per pass. Over-limit data gives exit 14. The parser is
+   (tuned in v0.1): response body 1 MiB for XML, 64 MiB per page file, 64 million
+   pixels per page (was 150 million, see the CRV-02 note below), 500 pages per pass. Over-limit data gives exit 14. The parser is
    fuzzed.
 8. **Test doubles:** the mock scanner is a real in-process HTTP eSCL server with
    scripted faults ([ADR 0013](0013-test-strategy.md)).
@@ -82,6 +82,9 @@ changes a decision above.
   `JobState` values `PendingHeld` and `Stopped` are treated like `Pending`, any other
   unknown `JobState` is a fault. Device-supplied state names are filtered to
   alphanumerics and 48 characters before they reach a message.
+* **Image decoder (CRV-02):** `jpeg-decoder` (no default features) replaces `image`
+  for decoding, because only it offers DCT-domain scaling; `image` remains a
+  dev-dependency (test encoder).
 * **Job release (CRV-05):** `EsclJob` sends a best-effort `DELETE {job}` (5 s
   timeout) when it is dropped on any exit other than a clean end, unless a cancel
   already did, so errors, limit violations and a caller that gives up never leave the
@@ -124,10 +127,14 @@ changes a decision above.
 * Device quirks may require per-model workarounds; fixtures from one device
   (ET-3750) do not prove behaviour of others.
 * TOFU pinning of self-signed certificates is only as good as the first contact.
-* The pixel cap (150 Mpx) allows a decoded RGB page of about 450 MB, above the
-  300 MB budget. This is why full-page decoding is never done: thumbnails and blank
-  detection use reduced-scale decoding or a single page at a time, and the cap is
-  enforced before any decode (DR-15; see also ADR 0007).
+* **Pixel cap and memory (CRV-02):** the cap is 64 Mpx (A4 at 600 dpi in colour is
+  35 Mpx, US legal at 600 dpi 43 Mpx) and configurable up to 150 Mpx. It is enforced
+  from the header before any decode. Blank detection decodes **at reduced scale**
+  (`jpeg-decoder`, DCT scaling to 1/2, 1/4 or 1/8, so a long edge of at least 256
+  px remains) and keeps only the luma plane, so a limit-sized baseline page peaks at
+  about 22 MiB even for a 150 Mpx page (measured in `tests/memory_pipeline.rs`) instead of the 570 MB
+  measured with a full RGB decode at 150 Mpx. Progressive JPEGs keep all
+  coefficients whatever the scale, so they are limited to 16 Mpx (exit 14 above).
 * v1.0 does not refuse `http://` scanner URLs that point to public addresses; whether
   to add such a guard is **open (decide in v0.1)**.
 

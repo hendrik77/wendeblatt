@@ -706,9 +706,13 @@ to exit code 13.
 
 ### 10.8 Performance and memory (CR-37)
 * Never more than one decoded page in memory; thumbnails decoded at reduced
-  scale; PDF writing and the multipart upload stream from disk.
+  scale; blank detection also decodes at reduced scale (DCT scaling, luma only),
+  so a page of the pixel limit (default 64 Mpx) peaks well under 50 MiB (CRV-02);
+  PDF writing and the multipart upload stream from disk.
 * **Budget:** below 300 MB resident memory for a 100-page 300 dpi job, enforced
-  by a test (value confirmed in the Phase 0 PDF spike). Large uploads produce a
+  by tests (`memory_budget.rs`: PDF assembly; `memory_pipeline.rs`: receive,
+  blank detection and PDF for 100 pages and for a limit-sized page; value
+  confirmed in the Phase 0 PDF spike). Large uploads produce a
   size warning.
 * All scanner and network I/O is asynchronous and off the GUI thread.
 

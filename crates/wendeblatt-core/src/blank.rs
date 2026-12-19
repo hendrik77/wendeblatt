@@ -25,6 +25,12 @@ pub const INK_DELTA: u8 = 48;
 /// Pixels darker than this always count as ink.
 pub const ABSOLUTE_DARK: u8 = 64;
 
+/// Largest progressive JPEG (in pixels) that is analysed. A progressive file keeps
+/// all coefficients (2 bytes per sample) in memory whatever the decode scale, which
+/// at the general pixel limit would exceed the memory budget; scanners deliver
+/// baseline JPEGs, so larger progressive pages are rejected (exit 14).
+pub const PROGRESSIVE_MAX_PIXELS: u64 = 16_000_000;
+
 /// Result of the analysis of one page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlankReport {
@@ -122,8 +128,12 @@ fn downscale(data: &[u8], width: usize, height: usize) -> (Vec<u8>, usize, usize
     (out, tw, th)
 }
 
-/// Decodes a scanner JPEG and analyses it. The header is checked against `limits`
-/// before any decoding; one decoded page is in memory at a time (spec 10.8).
+/// Decodes a scanner JPEG **at reduced scale** and analyses it. The header is
+/// checked against `limits` before any decoding. The decoder scales in the DCT
+/// domain (1/2, 1/4 or 1/8) so that the analysis image stays at about
+/// [`MAX_EDGE`] pixels on the long edge or more, and a page of the pixel limit is
+/// never held as full-size pixels (spec 10.8, CRV-02). Only the luma plane that
+/// the analysis needs is kept.
 ///
 /// # Errors
 /// [`Error::Image`] if the JPEG violates the limits or cannot be decoded.
@@ -132,16 +142,41 @@ pub fn analyze_jpeg(jpeg_bytes: &[u8], threshold: f64, limits: &Limits) -> Resul
     if info.pixels() > limits.max_pixels {
         return Err(Error::Image("page exceeds the pixel limit".into()));
     }
-    let image = image::load_from_memory_with_format(jpeg_bytes, image::ImageFormat::Jpeg)
-        .map_err(|e| Error::Image(format!("JPEG cannot be decoded: {e}")))?;
-    let grey = image.to_luma8();
-    drop(image);
-    Ok(analyze_gray(
-        grey.as_raw(),
-        grey.width() as usize,
-        grey.height() as usize,
-        threshold,
-    ))
+    if info.progressive && info.pixels() > PROGRESSIVE_MAX_PIXELS {
+        return Err(Error::Image(format!(
+            "progressive JPEG pages are limited to {PROGRESSIVE_MAX_PIXELS} pixels"
+        )));
+    }
+    let decode_err = |e: jpeg_decoder::Error| Error::Image(format!("JPEG cannot be decoded: {e}"));
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(jpeg_bytes));
+    let edge = u16::try_from(MAX_EDGE).unwrap_or(u16::MAX);
+    decoder.scale(edge, edge).map_err(decode_err)?;
+    let pixels = decoder.decode().map_err(decode_err)?;
+    let meta = decoder
+        .info()
+        .ok_or_else(|| Error::Image("JPEG has no image information".into()))?;
+    let (width, height) = (usize::from(meta.width), usize::from(meta.height));
+    let grey = match meta.pixel_format {
+        jpeg_decoder::PixelFormat::L8 => pixels,
+        jpeg_decoder::PixelFormat::RGB24 => pixels
+            .chunks_exact(3)
+            // ITU-R BT.601 luma in integer arithmetic.
+            .map(|p| {
+                let y =
+                    (299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2])) / 1000;
+                u8::try_from(y).unwrap_or(255)
+            })
+            .collect(),
+        other => {
+            return Err(Error::Image(format!(
+                "unsupported JPEG pixel format {other:?}"
+            )));
+        }
+    };
+    if grey.len() != width * height {
+        return Err(Error::Image("decoded image has an unexpected size".into()));
+    }
+    Ok(analyze_gray(&grey, width, height, threshold))
 }
 
 #[cfg(test)]

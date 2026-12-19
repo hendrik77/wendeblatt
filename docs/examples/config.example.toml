@@ -53,5 +53,5 @@ color_mode = "color"
 [limits]
 max_xml_bytes = 1048576                    # eSCL XML response, 1 KiB .. 4 MiB
 max_page_bytes = 67108864                  # one page file, 64 KiB .. 256 MiB
-max_pixels = 150000000                     # pixels per page, 1 Mpx .. 600 Mpx
+max_pixels = 64000000                      # pixels per page, 1 Mpx .. 150 Mpx
 max_pages_per_pass = 500                   # 1 .. 2000

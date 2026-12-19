@@ -24,8 +24,11 @@ zeroize = "1"
 pdf-writer = "0.16"
 # zlib/Flate for lossless raw (1-bit, greyscale) page images.
 miniz_oxide = "0.9"
-# JPEG decoding for blank detection only; everything else disabled.
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# JPEG decoding for blank detection only. Chosen over `image`/`zune-jpeg` because it
+# can decode at 1/2, 1/4 or 1/8 scale in the DCT domain (`Decoder::scale`), so a
+# page of the pixel limit never exists as full-size pixels in memory (CRV-02,
+# spec 10.8). No default features (no threads, no `rayon`).
+jpeg-decoder = { version = "0.3", default-features = false }
 
 # Effective user ID (safe API) to verify who owns the store directories (CRV-10);
 # already in the tree through the CLI.
@@ -36,6 +39,8 @@ nix = { version = "0.32", default-features = false, features = ["user"] }
 xattr = "1"
 
 [dev-dependencies]
+# JPEG encoder for test pages.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # Property tests (interleaving, state machine).
 proptest = "1"
 # Independent PDF reader used to validate the generated PDFs (ADR 0007).

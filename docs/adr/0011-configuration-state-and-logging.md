@@ -140,5 +140,5 @@ is flagged blank if `ink_fraction <= blank_threshold`. The result only marks.
 
 **`[limits]`** (spec 7.4, ADR 0008; each value may be lowered or raised within the
 range shown in the example, defaults otherwise): `max_xml_bytes` (1048576),
-`max_page_bytes` (67108864), `max_pixels` (150000000), `max_pages_per_pass` (500).
+`max_page_bytes` (67108864), `max_pixels` (64000000, range 1000000 to 150000000), `max_pages_per_pass` (500).
 

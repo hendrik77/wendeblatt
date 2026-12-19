@@ -26,8 +26,10 @@
     )
 )]
 
+pub mod blank;
 pub mod error;
 pub mod interleave;
+pub mod jpeg;
 pub mod limits;
 pub mod secret;
 

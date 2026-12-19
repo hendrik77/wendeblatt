@@ -84,7 +84,7 @@ doctor) without specifying them.
 ### Negative / Risks
 * A stable contract is costly to change; mistakes in v0.x are cheaper than in
   1.x, so the tree is exercised from v0.1.
-* 25 exit codes are many for shell users; the string `error.code` helps.
+* 25 non-zero exit codes are many for shell users; the string `error.code` helps.
 * Removing the `--allow-http` flag costs convenience for users who really need
   plain HTTP (they edit the config file).
 

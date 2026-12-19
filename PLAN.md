@@ -73,7 +73,8 @@ No work beyond the spec/ADR update starts before G1 is passed.
   `session list|show|resolve|purge`, `export`, `config path`; `--json` with
   `schema_version`; exit-code table (spec section 9.3).
 - Acceptance (against the mock): AC-1, AC-2, AC-3, AC-6, AC-9, AC-15 to AC-19,
-  AC-22 to AC-25; AC-4 as session flags.
+  AC-22 to AC-25; AC-4 as session flags. AC-6, AC-24 and AC-25 are partial until
+  v0.2 (no Paperless client yet; see spec section 14).
 
 ### v0.2 – Real scanner, Paperless, Keychain, Script Commands → **first running software (G2)**
 
@@ -88,7 +89,7 @@ No work beyond the spec/ADR update starts before G1 is passed.
 - CLI additions: `scanner discover|info`, `send`, `server add|list|set-token|test|remove`,
   `session check`, `doctor`.
 - Acceptance: AC-1 to AC-3 on hardware, AC-5, AC-7, AC-8, AC-10, AC-11, AC-13, AC-14,
-  AC-20, AC-21.
+  AC-20, AC-21; completion of AC-6, AC-24, AC-25.
 - **Gate G2:** owner tests the full flow: scan duplex from Raycast → PDF in
   Paperless.
 
@@ -102,17 +103,18 @@ No work beyond the spec/ADR update starts before G1 is passed.
 
 ### v1.0 – Hardening and release
 
-- Threat model in `SECURITY.md`, fuzzing of eSCL and URL parsers, memory budget
+- Threat-model review ([ADR 0014](docs/adr/0014-threat-model.md)), fuzzing of eSCL and URL parsers, memory budget
   test, accessibility pass.
-- Developer ID signing, notarization, universal binary, Homebrew tap (if decided
-  at G1).
+- Developer ID signing, notarization, universal binary, Homebrew tap
+  ([ADR 0006](docs/adr/0006-code-signing-and-distribution.md)).
 - Acceptance: all v1.0 ACs incl. AC-9, AC-11, AC-14.
 
-### Deferred (post v1.0 unless decided otherwise at G1)
+### Deferred (post v1.0)
 
 Unix-socket IPC, TypeScript Raycast extension, upload history, retry queue,
 split documents, flatbed, consume-folder export, profile import/export,
-ImageCaptureCore/SANE backends, German UI.
+ImageCaptureCore/SANE backends. German UI is a Should in the specification
+(English first, decision 11).
 
 ## 3. Decisions (gate G1, 2026-12-19)
 

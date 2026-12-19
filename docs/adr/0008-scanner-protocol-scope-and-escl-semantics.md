@@ -14,8 +14,8 @@ uniform across devices. Scan data travels over HTTP, or HTTPS with a self-signed
 device certificate. mDNS does not cross Tailscale.
 
 ## Decision
-1. **Scope:** network eSCL only. eSCL over USB (IPP-over-USB) is not exposed to
-   third-party apps on macOS. A later ImageCaptureCore backend can be added behind
+1. **Scope:** network eSCL only. eSCL over USB (IPP-over-USB) is, to our knowledge
+   (CR-10, not verified on hardware), not usable by third-party apps on macOS. A later ImageCaptureCore backend can be added behind
    the `ScannerBackend` trait.
 2. **Discovery:** mDNS `_uscan._tcp` and `_uscans._tcp`; TXT `rs` gives the root
    path. **Manual scanner URL is first-class** (IPs, hostnames, MagicDNS `*.ts.net`

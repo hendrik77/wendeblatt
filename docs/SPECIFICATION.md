@@ -465,7 +465,7 @@ contract from v1.0.
 ```text
 wendeblatt [--json] [-v|--verbose] [--version] [--help]
 ├── scanner discover                       list eSCL scanners found via mDNS
-│   └── info <url-or-id>                   show capabilities of a scanner
+├── scanner info <url-or-id>               show capabilities of a scanner
 ├── profile list | show <slug>
 ├── scan start --profile <slug>            pass 1 (or the only pass for simplex)
 │        [--scanner <url|id>] [--session <id>] [--detach] [--force] [--send [--server <name>]]
@@ -729,10 +729,16 @@ Mirrors [`PLAN.md`](../PLAN.md), which is binding for scheduling.
 2. **v0.1 – core and CLI against the mock:** workspace, CI, session store, duplex
    logic, PDF assembly, HTTP-level mock eSCL, CLI to a local PDF.
    ACs: 1, 2, 3, 6, 9, 15–19, 22–25 (against the mock), 4 as session flags.
+   Partial in v0.1 because Paperless is not built yet: AC-6 covers discard and TTL
+   purge (the task-`SUCCESS` purge is checked in v0.2); AC-24 covers PDF building
+   within the memory budget (the upload part is checked in v0.2); AC-25 covers
+   every code reachable without Paperless or Keychain (codes 30–37 and 40 join in
+   v0.2).
 3. **v0.2 – real scanner, Paperless, Keychain, Script Commands (first running
    software, gate G2):** eSCL on hardware, Paperless client and contract test,
    `SecretStore`, `server`/`doctor`, Script Commands.
-   ACs: 1–3 on hardware, 5, 7, 8, 10, 11, 13, 14, 20, 21.
+   ACs: 1–3 on hardware, 5, 7, 8, 10, 11, 13, 14, 20, 21; completion of AC-6,
+   AC-24 and AC-25 (see v0.1).
 4. **v0.3 – Mac GUI:** guided dialog, preview, mismatch resolution, blank
    marking, profiles; `.app` bundle; optional URL scheme. ACs: 2 and 4 in the
    GUI, 12 if shipped.

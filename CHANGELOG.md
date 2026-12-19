@@ -19,6 +19,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   signing and distribution, PDF pipeline (proposed), scanner protocol and eSCL
   semantics, CLI contract, secret storage and TLS trust, configuration and
   logging, IPC and URL scheme (deferred), test strategy, threat model.
+- Documentation review report (`docs/reviews/2026-12-19-docs-review.md`).
 - `docs/adr/README.md` index of all ADRs with status.
 - `SECURITY.md` with private reporting via GitHub Security Advisories.
 - `docs/guides/apple-developer-id.md` owner guide for enrolment, signing and

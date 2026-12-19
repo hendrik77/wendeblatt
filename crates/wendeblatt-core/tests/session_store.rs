@@ -473,6 +473,63 @@ fn restart_discards_pages_on_disk() {
     assert_eq!(g.manifest().state, SessionState::Open);
 }
 
+/// CRV-01: a restart keeps the old pages until the first new page is stored.
+#[test]
+fn restart_sets_old_pages_aside_and_restores_them_on_failure() {
+    let (_d, store) = store();
+    let mut g = store.create_session(options(Mode::Duplex), now()).unwrap();
+    scan(&mut g, PassNo::One, 0, 3, &[]);
+    let before = g.manifest().clone();
+    let first_page = fs::read(g.dir().join("pass1/0001.jpg")).unwrap();
+
+    g.begin_pass(PassNo::One, true, now()).unwrap();
+    assert!(g.has_staged_restore());
+    assert_eq!(g.manifest().passes.pass1.state, PassState::Running);
+    assert_eq!(fs::read_dir(g.dir().join("pass1")).unwrap().count(), 0);
+    assert!(g.dir().join("pass1.old/0001.jpg").exists());
+
+    g.restore_staged().unwrap();
+    assert!(!g.has_staged_restore());
+    assert_eq!(g.manifest(), &before, "manifest back to the old state");
+    assert_eq!(
+        fs::read(g.dir().join("pass1/0001.jpg")).unwrap(),
+        first_page
+    );
+    assert!(!g.dir().join("pass1.old").exists());
+    // On disk too.
+    assert_eq!(store.load(&before.id).unwrap(), before);
+}
+
+#[test]
+fn the_first_new_page_makes_the_discard_final() {
+    let (_d, store) = store();
+    let mut g = store.create_session(options(Mode::Simplex), now()).unwrap();
+    scan(&mut g, PassNo::One, 0, 3, &[]);
+    g.begin_pass(PassNo::One, true, now()).unwrap();
+    g.add_page(PassNo::One, &page_jpeg(9, false), now())
+        .unwrap();
+    assert!(!g.has_staged_restore());
+    assert!(!g.dir().join("pass1.old").exists());
+    g.restore_staged().unwrap(); // nothing staged: no-op
+    assert_eq!(g.manifest().passes.pass1.pages.len(), 1);
+}
+
+#[test]
+fn set_aside_pages_of_a_crashed_restart_are_removed_by_recovery() {
+    let (_d, store) = store();
+    let (id, dir) = {
+        let mut g = store.create_session(options(Mode::Simplex), now()).unwrap();
+        scan(&mut g, PassNo::One, 0, 2, &[]);
+        g.begin_pass(PassNo::One, true, now()).unwrap();
+        (g.manifest().id.clone(), g.dir().to_path_buf())
+        // The guard is dropped without restore_staged: the worker died.
+    };
+    assert!(dir.join("pass1.old").exists());
+    let g = store.open_locked(&id, now()).unwrap();
+    assert_eq!(g.manifest().passes.pass1.state, PassState::Interrupted);
+    assert!(!dir.join("pass1.old").exists(), "stale pages are removed");
+}
+
 #[test]
 fn failed_update_leaves_memory_and_disk_unchanged() {
     let (_d, store) = store();

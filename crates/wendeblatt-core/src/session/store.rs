@@ -206,6 +206,7 @@ impl SessionStore {
             manifest,
             lock,
             limits: self.limits,
+            staged: None,
         };
         guard.write_pid()?;
         guard.persist()?;
@@ -313,6 +314,7 @@ impl SessionStore {
             manifest,
             lock,
             limits: self.limits,
+            staged: None,
         };
         guard.write_pid()?;
         if guard.recover_stale(now)? {
@@ -392,6 +394,7 @@ impl SessionStore {
                 manifest,
                 lock,
                 limits: self.limits,
+                staged: None,
             };
             if guard.manifest.is_expired(now, ttl_hours) {
                 if guard.purge().is_ok() {
@@ -450,6 +453,18 @@ pub struct SessionGuard {
     manifest: Manifest,
     lock: File,
     limits: Limits,
+    /// The state before a restart that discarded pages, kept until the first new
+    /// page is committed (CRV-01); see [`SessionGuard::begin_pass`].
+    staged: Option<Staged>,
+}
+
+/// What `begin_pass` set aside: the manifest before the start and, if pages were
+/// discarded, the old page directory (`passN.old/`).
+#[derive(Debug)]
+struct Staged {
+    pass: PassNo,
+    manifest: Manifest,
+    pages_set_aside: bool,
 }
 
 impl Drop for SessionGuard {
@@ -532,18 +547,90 @@ impl SessionGuard {
         Ok(changed)
     }
 
-    /// Starts or restarts a pass (P1 to P3). Old pages of the pass are deleted from
-    /// disk when the pass is restarted.
+    fn old_dir(&self, pass: PassNo) -> PathBuf {
+        self.dir.join(format!("{}.old", pass.dir_name()))
+    }
+
+    /// Starts or restarts a pass (P1 to P3).
+    ///
+    /// The previous manifest is remembered, and when the restart discards pages
+    /// they are **set aside** (`passN.old/`) instead of being deleted. They are
+    /// deleted when the first new page is committed ([`SessionGuard::add_page`]);
+    /// if the pass fails before that, [`SessionGuard::restore_staged`] brings the
+    /// session back exactly as it was (CRV-01).
     ///
     /// # Errors
     /// See `Manifest::begin_pass`.
     pub fn begin_pass(&mut self, pass: PassNo, force: bool, now: OffsetDateTime) -> Result<()> {
+        let before = self.manifest.clone();
         let discard = self.update(|m| m.begin_pass(pass, force, now))?;
         let pass_dir = self.dir.join(pass.dir_name());
-        if discard && pass_dir.exists() {
-            fs::remove_dir_all(&pass_dir).map_err(|e| Error::storage("discarding old pages", e))?;
+        let old_dir = self.old_dir(pass);
+        let pages_set_aside = discard && pass_dir.exists();
+        if pages_set_aside {
+            if old_dir.exists() {
+                fs::remove_dir_all(&old_dir)
+                    .map_err(|e| Error::storage("discarding old pages", e))?;
+            }
+            fs::rename(&pass_dir, &old_dir)
+                .map_err(|e| Error::storage("setting old pages aside", e))?;
         }
-        create_private_dir(&pass_dir)
+        self.staged = Some(Staged {
+            pass,
+            manifest: before,
+            pages_set_aside,
+        });
+        create_private_dir(&pass_dir)?;
+        sync_dir(&self.dir)
+    }
+
+    /// Whether a started pass can still be rolled back (no page committed yet).
+    pub fn has_staged_restore(&self) -> bool {
+        self.staged.is_some()
+    }
+
+    /// Undoes a pass that failed before its first page: the new (empty) pass
+    /// directory is removed, set-aside pages come back and the manifest returns to
+    /// its state before [`SessionGuard::begin_pass`]. Does nothing if no pass was
+    /// started or its first page is already stored.
+    ///
+    /// # Errors
+    /// Storage errors; the manifest is then left as it is.
+    pub fn restore_staged(&mut self) -> Result<()> {
+        let Some(staged) = self.staged.take() else {
+            return Ok(());
+        };
+        let pass_dir = self.dir.join(staged.pass.dir_name());
+        let old_dir = self.old_dir(staged.pass);
+        let result = (|| -> Result<()> {
+            if staged.pages_set_aside {
+                if pass_dir.exists() {
+                    fs::remove_dir_all(&pass_dir)
+                        .map_err(|e| Error::storage("restoring old pages", e))?;
+                }
+                fs::rename(&old_dir, &pass_dir)
+                    .map_err(|e| Error::storage("restoring old pages", e))?;
+            }
+            let previous = staged.manifest.clone();
+            self.update(|m| {
+                *m = previous;
+                Ok(())
+            })?;
+            sync_dir(&self.dir)
+        })();
+        if result.is_err() {
+            self.staged = Some(staged);
+        }
+        result
+    }
+
+    /// The first new page is stored: the set-aside pages are deleted for good.
+    fn commit_staged(&mut self) {
+        if let Some(staged) = self.staged.take()
+            && staged.pages_set_aside
+        {
+            let _ = fs::remove_dir_all(self.old_dir(staged.pass));
+        }
     }
 
     /// Accepts one scanner JPEG into a running pass.
@@ -600,6 +687,7 @@ impl SessionGuard {
         let limits = self.limits;
         let rec = record.clone();
         self.update(|m| m.add_page(pass, rec, &limits, now))?;
+        self.commit_staged();
         Ok(record)
     }
 
@@ -679,6 +767,7 @@ impl SessionGuard {
     /// leftovers). Safe because the caller holds the lock. Returns the count.
     fn remove_stray_files(&self) -> usize {
         let mut removed = 0;
+        let mut stale_dirs = 0;
         let mut remove = |p: &Path| {
             if fs::remove_file(p).is_ok() {
                 removed += 1;
@@ -690,6 +779,11 @@ impl SessionGuard {
             }
         }
         for pass in [PassNo::One, PassNo::Two] {
+            // A restart that never wrote a page (crash): the set-aside pages are
+            // stale (the manifest was already rewritten).
+            if self.staged.is_none() && fs::remove_dir_all(self.old_dir(pass)).is_ok() {
+                stale_dirs += 1;
+            }
             let listed: Vec<&str> = self
                 .manifest
                 .pass(pass)
@@ -704,6 +798,6 @@ impl SessionGuard {
                 }
             }
         }
-        removed
+        removed + stale_dirs
     }
 }

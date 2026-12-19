@@ -330,6 +330,62 @@ fn restarting_a_complete_pass_needs_force_without_a_terminal() {
     assert_eq!(v["session"]["pass1"]["pages"], 3);
 }
 
+/// CRV-01: a restart whose job creation fails must leave the old pass intact.
+#[test]
+fn a_restart_that_fails_at_job_creation_keeps_the_old_pages() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)),
+        JobScript::empty_feeder_conflict(),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let id = env.only_session_id();
+    let args = |extra: &'static [&'static str]| {
+        let mut v = vec!["scan", "start", "--profile", "invoice", "--session", &id];
+        v.extend_from_slice(extra);
+        v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()
+    };
+    // Empty feeder: exit 11.
+    let a = args(&["--force"]);
+    let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+    assert_eq!(env.code(&refs), 11);
+    let s = session_value(&env);
+    assert_eq!(s["pass1"]["state"], "complete", "{s}");
+    assert_eq!(s["pass1"]["pages"], 5);
+    assert_eq!(s["pages_front"], 5);
+    // Unreachable scanner: exit 10.
+    let a = args(&["--force", "--scanner", "http://127.0.0.1:9/eSCL"]);
+    let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+    assert_eq!(env.code(&refs), 10);
+    let s = session_value(&env);
+    assert_eq!(s["pass1"]["state"], "complete", "{s}");
+    assert_eq!(s["pass1"]["pages"], 5);
+    // The page files are still on disk and the PDF export still works.
+    assert_eq!(env.code(&["session", "resolve", "--no-back"]), 0);
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), fronts(5));
+}
+
+/// CRV-01 (second half): a failed `scan pass2` must not drop a stored `--no-back`.
+#[test]
+fn a_failed_pass_2_start_keeps_a_stored_no_back_alignment() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(3)),
+        JobScript::empty_feeder_conflict(),
+        JobScript::empty_feeder_conflict(),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    assert_eq!(env.code(&["scan", "pass2"]), 11);
+    assert_eq!(env.code(&["session", "resolve", "--no-back"]), 0);
+    assert_eq!(session_value(&env)["state"], "merged");
+    assert_eq!(env.code(&["scan", "pass2"]), 11);
+    let s = session_value(&env);
+    assert_eq!(s["state"], "merged", "{s}");
+    assert_eq!(s["alignment"]["state"], "resolved", "{s}");
+}
+
 #[test]
 fn pass_2_before_pass_1_and_on_a_simplex_session_is_exit_53() {
     let env = Env::new(vec![JobScript::numbered(&fronts(2))]);
@@ -585,6 +641,55 @@ fn wait_reports_a_jam_of_a_detached_pass_with_exit_12() {
     assert_eq!(code, 12, "{v}");
     assert_eq!(v["error"]["code"], "adf_fault");
     assert_eq!(session_value(&env)["pass1"]["pages"], 1);
+}
+
+/// CRV-04: a first-page fault of a detached pass must be reported by `scan wait`.
+#[test]
+fn wait_reports_a_jam_at_page_1_of_a_detached_pass_with_exit_12() {
+    let env = Env::new(vec![JobScript::numbered(&fronts(4)).with_jam_at(1)]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    let id = v["session"]["id"].as_str().unwrap().to_string();
+    let (code, v) = env.json(&["scan", "wait", "--session", &id]);
+    assert_eq!(code, 12, "{v}");
+    assert_eq!(v["error"]["code"], "adf_fault");
+    // The empty session stays (state and error readable) until it is restarted
+    // or expires; it is not a zero-page session of a foreground run.
+    assert_eq!(env.sessions().len(), 1);
+    assert_eq!(session_value(&env)["pass1"]["pages"], 0);
+}
+
+/// CRV-07: A.5 / P7 say a start or restart on a running pass is exit 52; exit 13 is
+/// for a different session holding the scanner.
+#[test]
+fn start_and_pass2_on_a_running_session_are_exit_52_not_13() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(4)).with_page_delay(Duration::from_millis(500)),
+    ]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    let id = v["session"]["id"].as_str().unwrap().to_string();
+    for args in [
+        vec!["scan", "start", "--profile", "invoice", "--session", &id],
+        vec![
+            "scan",
+            "start",
+            "--profile",
+            "invoice",
+            "--session",
+            &id,
+            "--force",
+        ],
+        vec!["scan", "pass2", "--session", &id],
+    ] {
+        let (code, v) = env.json(&args);
+        assert_eq!(code, 52, "{args:?}: {v}");
+        assert_eq!(v["error"]["code"], "session_busy");
+    }
+    // A new session on the same scanner is exit 13 and creates nothing.
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 13);
+    assert_eq!(env.sessions().len(), 1);
+    assert_eq!(env.code(&["scan", "cancel"]), 0);
 }
 
 #[test]

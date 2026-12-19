@@ -52,6 +52,23 @@ sessions that must survive a jam, a failed upload or a headless mismatch.
     [spec Appendix A](../SPECIFICATION.md#appendix-a--data-contracts-v01)
     (DR-03 to DR-06, DR-09, DR-10). Implementation: `wendeblatt-core::session`.
 
+11. **Failed starts roll back, detached faults stay readable, lock order
+    (amendment, code review CRV-01, CRV-04, CRV-07):**
+    * A restart sets the old pages aside (`passN.old/`) and remembers the previous
+      manifest; they are deleted when the first new page is stored. A pass that
+      fails or is cancelled before that restores the session exactly as it was
+      (A.3 P6). Rationale: the user may already have put the originals back; a
+      failed restart (scanner off, empty feeder, wrong `--scanner`) must not
+      destroy a good pass.
+    * A detached worker keeps a zero-page session after the "ready" handshake, so
+      `scan wait` reports the recorded exit code (12, 14, 15) instead of
+      `session not found`. A foreground run still removes a brand-new session
+      without pages, because the error is returned to the caller directly. The
+      leftover empty session expires with the TTL or is removed by `session
+      purge`.
+    * An existing session is locked before the scanner (exit 52 on a running
+      pass); a new session takes the scanner lock first (exit 13).
+
 ## Consequences
 ### Positive
 * Launcher scripts need no state and no running GUI; AC-10 works headless.

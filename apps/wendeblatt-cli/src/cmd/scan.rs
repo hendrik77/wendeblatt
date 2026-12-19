@@ -56,6 +56,7 @@ pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
                 kind: Kind::Start { profile, scanner },
                 session: session.session,
                 force,
+                detached: detach,
             };
             run_pass(app, &args, detach)
         }
@@ -70,6 +71,7 @@ pub(crate) fn run(app: &App, command: ScanCommand) -> CliResult<()> {
                 kind: Kind::Pass2,
                 session: session.session,
                 force,
+                detached: detach,
             };
             run_pass(app, &args, detach)
         }

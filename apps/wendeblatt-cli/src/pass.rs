@@ -1,10 +1,12 @@
 //! The pass worker: one scan pass from lock to final manifest state (spec 6.2,
 //! Appendix A.3 and A.4, ADR 0004).
 //!
-//! Sequence: scanner lock, session (create or lock), `begin_pass`, job creation,
-//! one `add_page` per page, then `finish_pass` on a clean end, or
-//! `interrupt_pass` / `abort_pass_before_first_page` on failure. Signals cancel the
-//! scanner job and end the pass with exit 15 and the pages kept.
+//! Sequence: session lock (an existing session) or scanner lock first, then the
+//! other one, `begin_pass`, job creation, one `add_page` per page, then
+//! `finish_pass` on a clean end. On a failure before the first page a restart is
+//! rolled back (the old pages come back, CRV-01); otherwise the pass becomes
+//! `interrupted` or `pending`. Signals cancel the scanner job and end the pass
+//! with exit 15 and the pages kept.
 
 use serde_json::json;
 use wendeblatt_core::ExitCode;
@@ -35,6 +37,9 @@ pub(crate) struct PassArgs {
     pub kind: Kind,
     pub session: Option<SessionId>,
     pub force: bool,
+    /// Run as the detached worker: after the handshake the caller can no longer
+    /// be told about a failure directly, so the session is kept (CRV-04).
+    pub detached: bool,
 }
 
 /// The result of a clean pass.
@@ -52,31 +57,27 @@ impl PassArgs {
     }
 }
 
-/// Failures before the first page return the pass to `pending` (P6).
-fn returns_to_pending(code: ExitCode) -> bool {
-    matches!(
-        code,
-        ExitCode::ScannerUnreachable
-            | ExitCode::AdfEmpty
-            | ExitCode::ScannerBusy
-            | ExitCode::ScannerProtocol
-            | ExitCode::Config
-    )
-}
-
 /// Brings the manifest into the right state after a failure and builds the
 /// error to report. Consumes the guard (it may purge a session created for
 /// this very pass that holds no pages).
+///
+/// * A pass that failed before its first page is rolled back: the session is
+///   exactly as it was before the start, old pages included (P6, CRV-01).
+/// * Otherwise the pass becomes `interrupted` (P5).
+/// * A brand-new foreground session without a page is removed. A detached worker
+///   keeps it (state and `last_error` stay readable for `scan wait`, CRV-04), and
+///   so does a cancel.
 fn fail(
     mut guard: SessionGuard,
     pass: PassNo,
     created: bool,
+    keep_empty: bool,
     mut err: CliError,
     pages: usize,
 ) -> CliError {
     let id = guard.manifest().id.to_string();
-    let result = if pages == 0 && returns_to_pending(err.code) {
-        guard.abort_pass_before_first_page(pass, now())
+    let result = if pages == 0 && guard.has_staged_restore() {
+        guard.restore_staged()
     } else {
         guard.interrupt_pass(pass, now())
     };
@@ -86,7 +87,7 @@ fn fail(
     if let Err(e) = guard.record_error(err.code, now()) {
         tracing::warn!("could not record the error: {e}");
     }
-    if created && pages == 0 && err.code != ExitCode::Cancelled {
+    if created && pages == 0 && !keep_empty && err.code != ExitCode::Cancelled {
         // A brand-new session without a single page is useless: do not leave an
         // active session behind that would make `--session` mandatory later. A
         // cancel is the exception: the user asked for the session to stay intact.
@@ -180,20 +181,24 @@ pub(crate) fn run(
     };
     let scanner = EsclScanner::new(&target.url, EsclOptions::default())?;
 
-    // 2. Locks: the scanner first (exit 13), then the session (exit 52).
-    let _scanner_lock = app.store.lock_scanner(&target.key)?;
-    let (mut guard, created) = match (&args.kind, &args.session) {
-        (Kind::Start { .. }, None) => {
-            let options = profile
-                .ok_or_else(|| CliError::new(ExitCode::Internal, "profile missing"))?
-                .session_options(Some(target.key.clone()));
-            (app.store.create_session(options, now())?, true)
-        }
-        (Kind::Start { .. }, Some(id)) => (app.store.open_locked(id, now())?, false),
-        (Kind::Pass2, _) => {
-            let sid = app.store.select(Selection::Active, args.session.as_ref())?;
-            (app.store.open_locked(&sid, now())?, false)
-        }
+    // 2. Locks. An existing session is locked first: a start or restart on a
+    //    running pass is exit 52 (A.5, P7), not 13. A new session takes the
+    //    scanner lock first (exit 13), then creates itself.
+    let existing = match (&args.kind, &args.session) {
+        (Kind::Start { .. }, None) => None,
+        (Kind::Start { .. }, Some(id)) => Some(id.clone()),
+        (Kind::Pass2, _) => Some(app.store.select(Selection::Active, args.session.as_ref())?),
+    };
+    let (mut guard, created, _scanner_lock) = if let Some(sid) = existing {
+        let guard = app.store.open_locked(&sid, now())?;
+        let lock = app.store.lock_scanner(&target.key)?;
+        (guard, false, lock)
+    } else {
+        let lock = app.store.lock_scanner(&target.key)?;
+        let options = profile
+            .ok_or_else(|| CliError::new(ExitCode::Internal, "profile missing"))?
+            .session_options(Some(target.key.clone()));
+        (app.store.create_session(options, now())?, true, lock)
     };
     let id = guard.manifest().id.clone();
     if guard.manifest().options.color_mode == ColorMode::Bw {
@@ -218,10 +223,12 @@ pub(crate) fn run(
     let params = scan_params(guard.manifest());
     let mut job = match scanner.start_pass(&params, &app.config.limits) {
         Ok(job) => job,
-        Err(e) => return Err(fail(guard, pass, created, e.into(), 0)),
+        Err(e) => return Err(fail(guard, pass, created, false, e.into(), 0)),
     };
     interrupt.arm(&job.cancel_handle());
     on_ready(&id, pass);
+    // From here on a detached caller has been told "ready".
+    let keep_empty = args.detached;
 
     // 5. The page loop.
     let mut pages = 0usize;
@@ -234,12 +241,12 @@ pub(crate) fn run(
                 }
                 Err(e) => {
                     let _ = job.cancel();
-                    return Err(fail(guard, pass, created, e.into(), pages));
+                    return Err(fail(guard, pass, created, keep_empty, e.into(), pages));
                 }
             },
             Ok(Step::End(_)) => {
                 if let Err(e) = guard.finish_pass(pass, now()) {
-                    return Err(fail(guard, pass, created, e.into(), pages));
+                    return Err(fail(guard, pass, created, keep_empty, e.into(), pages));
                 }
                 break;
             }
@@ -248,7 +255,7 @@ pub(crate) fn run(
                     let _ = job.cancel();
                 }
                 tracing::info!(session = %id, "pass failed: {e}");
-                return Err(fail(guard, pass, created, e.into(), pages));
+                return Err(fail(guard, pass, created, keep_empty, e.into(), pages));
             }
         }
     }

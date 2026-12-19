@@ -81,6 +81,14 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ### Fixed
 - `wendeblatt-core`: `PdfSummary.bytes` now is the size of the finished PDF (it
   excluded the page tree, catalog and cross-reference table).
+- Code review CRV-01: a restart (`scan start --force`, `--session`, `scan pass2`) that
+  fails or is cancelled before its first page no longer destroys the old pass; the old
+  pages are set aside and restored (spec A.3 P6, ADR 0004 item 11). A failed
+  `scan pass2` also keeps a stored `--no-back` alignment.
+- Code review CRV-04: a detached pass whose first page fails keeps its session, so
+  `scan wait` reports exit 12 or 14 instead of `session not found` (50).
+- Code review CRV-07: `scan start --session` and `scan pass2` on a running pass exit
+  52 (spec A.5), not 13; the session lock is taken before the scanner lock.
 
 ### Known limitations (v0.2)
 - Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.

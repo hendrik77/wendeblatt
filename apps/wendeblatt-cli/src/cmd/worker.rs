@@ -26,11 +26,13 @@ pub(crate) fn run(app: &App, command: WorkerCommand) -> ! {
             kind: Kind::Start { profile, scanner },
             session: session.session,
             force,
+            detached: true,
         },
         WorkerCommand::Pass2 { session, force } => PassArgs {
             kind: Kind::Pass2,
             session: session.session,
             force,
+            detached: true,
         },
     };
     let ready = AtomicBool::new(false);

@@ -943,15 +943,18 @@ before the first page), `running`, `complete`, `interrupted`.
 | # | From | To | Caused by | Condition and notes |
 | ---: | :--- | :--- | :--- | :--- |
 | P1 | `pending` | `running` | `scan start` (pass 1) or `scan pass2` | pass 2 needs pass 1 `complete` (else exit 53); a simplex session has no pass 2 (exit 53) |
-| P2 | `interrupted` | `running` | restart: `scan start --session`, `scan pass2` | no flag needed; the partial pages are discarded |
-| P3 | `complete` | `running` | restart with `--force` | discards the pass's pages; session returns to `open` and the alignment is cleared (S3) |
+| P2 | `interrupted` | `running` | restart: `scan start --session`, `scan pass2` | no flag needed; the partial pages are discarded once the first new page is stored (P6) |
+| P3 | `complete` | `running` | restart with `--force` | discards the pass's pages once the first new page is stored (P6); session returns to `open` and the alignment is cleared (S3) |
 | P4 | `running` | `complete` | worker: clean end of pass (7.2) | at least one page; the session is then evaluated (S1) |
 | P5 | `running` | `interrupted` | signal (exit 15), fault (exit 12), or stale detection | pages received so far are kept; stale detection: manifest says `running`, session lock is free |
-| P6 | `running` | `pending` | start failed before the first page | exit 10, 11, 13 or 14 at job creation; old pages of a discarded attempt stay discarded |
+| P6 | `running` | (state before the start) | the pass failed or was cancelled before its **first page was stored** | exit 10, 11, 13, 14 or 60 at job creation, or exit 11, 12, 14 or 15 before the first page. The session is restored **exactly as it was before the start**: the old pages of a restarted pass (set aside in `passN.old/` until the first new page is stored), the alignment and the trailing-blank decision come back. A pass that was never started returns to `pending`. `last_error` records the failure. A new session created for this very pass is removed again when the run was in the foreground; a detached worker keeps it so that `scan wait` can report the stored error (exit 11, 12, 14 or 15) |
 | P7 | `running` | any | any other command | refused with exit 52 (the worker holds the lock) |
 
 Restart of `complete` without `--force`: on a TTY a confirmation prompt, without a
-TTY exit 53 (DR-10). Discarding is always confined to the pass being restarted.
+TTY exit 53 (DR-10). Discarding is always confined to the pass being restarted and
+only becomes final when the first new page is stored (P6). A crash in between leaves
+the pass `interrupted` with no pages; the set-aside pages are removed by the next
+recovery.
 
 **Session states** (`state`):
 
@@ -987,6 +990,11 @@ systems; the store must not be on a network volume (ADR 0004).
 | Session lock | `<session>/lock` | a worker for the whole running pass, and any command that changes the session while it runs (`resolve`, `purge`, `export`/`send` building, housekeeping) | exclusive, **non-blocking**; failure is exit 52. While held, the file contains the holder PID (one decimal line), written after the lock was taken, so `scan cancel` can signal exactly the holder |
 | Scanner lock | `<store>/locks/scanner-<h>.lock` | the worker of a running pass | exclusive, non-blocking; failure is exit 13. `<h>` is the first 16 hex digits of SHA-256 of the scanner key (A.2). The file is never deleted (deleting a lock file races with an opener) |
 | Config lock | `<config dir>/config.toml.lock` | any config writer | exclusive, may block briefly (5 s), then exit 60 |
+
+**Lock order:** a command that works on an existing session takes the session lock
+first and the scanner lock second, so a start or restart on a `running` pass is
+exit 52 (A.5, P7); exit 13 means a *different* session holds the scanner. `scan
+start` without `--session` takes the scanner lock, then creates the session.
 
 Readers (`status`, `show`, `list`, `wait`) take no lock; the atomic manifest
 replacement gives them a consistent snapshot. **Uniqueness is enforced for running

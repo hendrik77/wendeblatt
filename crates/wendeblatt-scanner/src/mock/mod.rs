@@ -95,6 +95,8 @@ pub struct Page {
     pub tag: u32,
     /// Render an all-white page.
     pub blank: bool,
+    /// Serve bytes that are not a JPEG instead of the page (a faulty device).
+    pub garbage: bool,
 }
 
 /// What `POST /ScanJobs` does for a job.
@@ -136,7 +138,14 @@ impl JobScript {
     /// A job delivering pages with these tags, then a clean end.
     pub fn numbered(tags: &[u32]) -> Self {
         Self {
-            pages: tags.iter().map(|&tag| Page { tag, blank: false }).collect(),
+            pages: tags
+                .iter()
+                .map(|&tag| Page {
+                    tag,
+                    blank: false,
+                    garbage: false,
+                })
+                .collect(),
             create: Create::Ok,
             not_ready: 0,
             page_delay: Duration::ZERO,
@@ -164,6 +173,15 @@ impl JobScript {
     pub fn with_blank(mut self, index: usize) -> Self {
         if let Some(p) = self.pages.get_mut(index) {
             p.blank = true;
+        }
+        self
+    }
+
+    /// Makes the page at `index` (0-based) a file that is not a JPEG.
+    #[must_use]
+    pub fn with_garbage(mut self, index: usize) -> Self {
+        if let Some(p) = self.pages.get_mut(index) {
+            p.garbage = true;
         }
         self
     }
@@ -703,7 +721,11 @@ fn next_document(shared: &Shared, request: Request, id: &str) {
                 request,
                 200,
                 "image/jpeg",
-                pages::render_page(page.tag, page.blank),
+                if page.garbage {
+                    b"this is not a JPEG".to_vec()
+                } else {
+                    pages::render_page(page.tag, page.blank)
+                },
             );
         }
     }

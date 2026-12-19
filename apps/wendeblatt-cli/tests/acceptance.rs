@@ -401,20 +401,31 @@ fn pass_2_before_pass_1_and_on_a_simplex_session_is_exit_53() {
     assert_eq!(pdf_tags(&env.out_pdf()), vec![1, 3]);
 }
 
+/// AC-23 (CRV-T1): a second `scan start` while a pass really runs on the same
+/// scanner is exit 13, creates no session and does not touch the running one.
 #[test]
-fn a_scanner_locked_by_another_pass_is_exit_13_and_creates_no_session() {
-    let env = Env::new(vec![JobScript::numbered(&fronts(2))]);
-    let store = wendeblatt_core::session::SessionStore::open(env.home()).unwrap();
-    let key = format!("url:{}", env.mock.url());
-    let _held = store.lock_scanner(&key).unwrap();
+fn a_second_start_while_a_pass_runs_on_the_scanner_is_exit_13() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(4)).with_page_delay(Duration::from_millis(400)),
+        JobScript::numbered(&[101]),
+    ]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    let id = v["session"]["id"].as_str().unwrap().to_string();
+
     let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
     assert_eq!(code, 13, "{v}");
-    assert!(env.sessions().is_empty());
-    assert_eq!(
-        env.mock.jobs_created(),
-        0,
-        "the scanner was never contacted"
-    );
+    assert_eq!(v["error"]["code"], "scanner_busy");
+    assert_eq!(env.sessions().len(), 1, "no second session");
+    assert_eq!(env.mock.jobs_created(), 1, "the scanner got no second job");
+    let running = session_value(&env);
+    assert_eq!(running["id"], id.as_str());
+    assert_eq!(running["pass1"]["state"], "running", "{running}");
+
+    // The running pass is undisturbed and completes with all its pages.
+    let (code, v) = env.json(&["scan", "wait"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 4);
 }
 
 #[test]
@@ -690,16 +701,15 @@ fn a_killed_worker_is_recovered_as_interrupted() {
 #[test]
 fn detach_returns_at_once_and_wait_blocks_until_the_pass_is_done() {
     let env = Env::new(vec![
-        JobScript::numbered(&fronts(3)).with_page_delay(Duration::from_millis(250)),
+        // Slow enough that even a stalled test process sees the pass still running.
+        JobScript::numbered(&fronts(3)).with_page_delay(Duration::from_secs(1)),
         JobScript::numbered(&backs_reversed(3)).with_page_delay(Duration::from_millis(250)),
     ]);
-    let started = Instant::now();
     let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
     assert_eq!(code, 0, "{v}");
-    assert!(
-        started.elapsed() < Duration::from_millis(700),
-        "returns before the pages are scanned"
-    );
+    // No wall-clock bound (flaky on loaded CI runners): the structural proof that
+    // `--detach` returned before the pass ended is that the pass is still running
+    // and pages are still to come.
     assert_eq!(v["detached"], true);
     assert_eq!(v["exit_reason"], Value::Null);
     assert_eq!(v["session"]["pass1"]["state"], "running");
@@ -761,6 +771,27 @@ fn wait_reports_a_jam_at_page_1_of_a_detached_pass_with_exit_12() {
     // The empty session stays (state and error readable) until it is restarted
     // or expires; it is not a zero-page session of a foreground run.
     assert_eq!(env.sessions().len(), 1);
+    assert_eq!(session_value(&env)["pass1"]["pages"], 0);
+}
+
+/// CRV-T3: a first page that is not a JPEG is exit 14 and, in the foreground,
+/// leaves no empty session; in a detached pass `wait` reports it.
+#[test]
+fn a_first_page_that_is_not_a_jpeg_is_exit_14() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(3)).with_garbage(0),
+        JobScript::numbered(&fronts(3)).with_garbage(0),
+    ]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 14, "{v}");
+    assert!(env.sessions().is_empty(), "foreground: no empty session");
+    assert_eq!(env.mock.delete_count(), 1, "the job was released");
+
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    let id = v["session"]["id"].as_str().unwrap().to_string();
+    let (code, v) = env.json(&["scan", "wait", "--session", &id]);
+    assert_eq!(code, 14, "{v}");
     assert_eq!(session_value(&env)["pass1"]["pages"], 0);
 }
 

@@ -589,31 +589,43 @@ impl SessionGuard {
         self.staged.is_some()
     }
 
-    /// Undoes a pass that failed before its first page: the new (empty) pass
-    /// directory is removed, set-aside pages come back and the manifest returns to
-    /// its state before [`SessionGuard::begin_pass`]. Does nothing if no pass was
-    /// started or its first page is already stored.
+    /// Ends a failed or cancelled pass and records `code` in `last_error`, in **one**
+    /// manifest write (a concurrent `scan wait` must never see the new state
+    /// without the error).
+    ///
+    /// * Before the first page was stored the session is restored exactly as it
+    ///   was before [`SessionGuard::begin_pass`]: the new (empty) pass directory is
+    ///   removed, set-aside pages come back, the old manifest returns (P6).
+    /// * Otherwise the pass becomes `interrupted` and keeps its pages (P5).
     ///
     /// # Errors
     /// Storage errors; the manifest is then left as it is.
-    pub fn restore_staged(&mut self) -> Result<()> {
-        let Some(staged) = self.staged.take() else {
-            return Ok(());
+    pub fn fail_pass(&mut self, pass: PassNo, code: ExitCode, now: OffsetDateTime) -> Result<()> {
+        let stored = self
+            .manifest
+            .pass(pass)
+            .is_some_and(|p| !p.pages.is_empty());
+        let Some(staged) = self.staged.take().filter(|s| s.pass == pass && !stored) else {
+            return self.update(|m| {
+                let _ = m.interrupt_pass(pass, now);
+                m.record_error(code, now);
+                Ok(())
+            });
         };
-        let pass_dir = self.dir.join(staged.pass.dir_name());
-        let old_dir = self.old_dir(staged.pass);
         let result = (|| -> Result<()> {
             if staged.pages_set_aside {
+                let pass_dir = self.dir.join(pass.dir_name());
                 if pass_dir.exists() {
                     fs::remove_dir_all(&pass_dir)
                         .map_err(|e| Error::storage("restoring old pages", e))?;
                 }
-                fs::rename(&old_dir, &pass_dir)
+                fs::rename(self.old_dir(pass), &pass_dir)
                     .map_err(|e| Error::storage("restoring old pages", e))?;
             }
             let previous = staged.manifest.clone();
             self.update(|m| {
                 *m = previous;
+                m.record_error(code, now);
                 Ok(())
             })?;
             sync_dir(&self.dir)

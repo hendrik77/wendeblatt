@@ -76,16 +76,10 @@ fn fail(
     pages: usize,
 ) -> CliError {
     let id = guard.manifest().id.to_string();
-    let result = if pages == 0 && guard.has_staged_restore() {
-        guard.restore_staged()
-    } else {
-        guard.interrupt_pass(pass, now())
-    };
-    if let Err(e) = result {
-        tracing::warn!("could not update the pass state: {e}");
-    }
-    if let Err(e) = guard.record_error(err.code, now()) {
-        tracing::warn!("could not record the error: {e}");
+    // One manifest write: the new state and `last_error` together, so that a
+    // concurrent `scan wait` never sees one without the other.
+    if let Err(e) = guard.fail_pass(pass, err.code, now()) {
+        tracing::warn!("could not record the failure: {e}");
     }
     if created && pages == 0 && !keep_empty && err.code != ExitCode::Cancelled {
         // A brand-new session without a single page is useless: do not leave an

@@ -488,16 +488,20 @@ fn restart_sets_old_pages_aside_and_restores_them_on_failure() {
     assert_eq!(fs::read_dir(g.dir().join("pass1")).unwrap().count(), 0);
     assert!(g.dir().join("pass1.old/0001.jpg").exists());
 
-    g.restore_staged().unwrap();
+    g.fail_pass(PassNo::One, ExitCode::ScannerBusy, now())
+        .unwrap();
     assert!(!g.has_staged_restore());
-    assert_eq!(g.manifest(), &before, "manifest back to the old state");
+    let mut expected = before.clone();
+    expected.last_error = g.manifest().last_error.clone();
+    assert_eq!(g.manifest().last_error.as_ref().unwrap().exit_code, 13);
+    assert_eq!(g.manifest(), &expected, "manifest back to the old state");
     assert_eq!(
         fs::read(g.dir().join("pass1/0001.jpg")).unwrap(),
         first_page
     );
     assert!(!g.dir().join("pass1.old").exists());
     // On disk too.
-    assert_eq!(store.load(&before.id).unwrap(), before);
+    assert_eq!(&store.load(&before.id).unwrap(), g.manifest());
 }
 
 #[test]
@@ -510,8 +514,11 @@ fn the_first_new_page_makes_the_discard_final() {
         .unwrap();
     assert!(!g.has_staged_restore());
     assert!(!g.dir().join("pass1.old").exists());
-    g.restore_staged().unwrap(); // nothing staged: no-op
+    // Later failures keep the pass and its page: interrupted, with the error.
+    g.fail_pass(PassNo::One, ExitCode::AdfFault, now()).unwrap();
     assert_eq!(g.manifest().passes.pass1.pages.len(), 1);
+    assert_eq!(g.manifest().passes.pass1.state, PassState::Interrupted);
+    assert_eq!(g.manifest().last_error.as_ref().unwrap().exit_code, 12);
 }
 
 #[test]

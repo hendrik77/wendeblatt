@@ -1,0 +1,667 @@
+//! Acceptance criteria of the v0.1 plan against the mock scanner: AC-1, AC-2,
+//! AC-3, AC-17, AC-23, restarts, cancel, `--detach` and the failure paths of a
+//! pass. Every test runs the real binary with a private `WENDEBLATT_HOME`.
+#![allow(missing_docs)]
+
+mod common;
+
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use common::{Env, backs_reversed, fronts, pdf_tags};
+use serde_json::Value;
+use wendeblatt_scanner::mock::{Create, JobScript};
+
+fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !condition() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn session_value(env: &Env) -> Value {
+    let (code, v) = env.json(&["session", "show"]);
+    assert_eq!(code, 0, "{v}");
+    v["session"].clone()
+}
+
+// ---- AC-1 ---------------------------------------------------------------------
+
+#[test]
+fn ac1_five_sheets_with_reversed_backs_export_in_order() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)),
+        JobScript::numbered(&backs_reversed(5)),
+    ]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 5);
+    assert_eq!(v["session"]["next_action"], "run_pass2");
+    assert_eq!(v["exit_reason"], "complete");
+
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pages_back"], 5);
+    assert_eq!(v["session"]["state"], "merged");
+    assert_eq!(v["session"]["output_pages"], 10);
+
+    let (code, v) = env.json(&["export", "-o", env.out_pdf().to_str().unwrap()]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["pages"], 10);
+    assert_eq!(pdf_tags(&env.out_pdf()), (1..=10).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_human_output_names_the_next_step() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(2)),
+        JobScript::numbered(&backs_reversed(2)),
+    ]);
+    let out = env
+        .command()
+        .args(["scan", "start", "--profile", "invoice"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("Flip the stack and run: wendeblatt scan pass2"),
+        "{text}"
+    );
+    let out = env.command().args(["scan", "pass2"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("wendeblatt export"), "{text}");
+}
+
+// ---- AC-2 ---------------------------------------------------------------------
+
+#[test]
+fn ac2_page_count_mismatch_blocks_export_until_resolved() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)),
+        // The last sheet has no back: backs of sheets 4..1.
+        JobScript::numbered(&backs_reversed(4)),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["state"], "open");
+    assert_eq!(v["session"]["alignment"]["state"], "unresolved");
+    assert_eq!(v["session"]["next_action"], "resolve_alignment");
+
+    let (code, v) = env.json(&["export", "-o", env.out_pdf().to_str().unwrap()]);
+    assert_eq!(code, 20, "{v}");
+    assert_eq!(v["error"]["code"], "page_mismatch");
+    assert!(!env.out_pdf().exists(), "no file on a refused export");
+
+    let (code, v) = env.json(&["session", "resolve", "--accept-default"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["state"], "merged");
+    assert_eq!(v["session"]["alignment"]["source"], "default-confirmed");
+    assert_eq!(v["session"]["output_pages"], 9);
+
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), (1..=9).collect::<Vec<_>>());
+}
+
+#[test]
+fn explicit_missing_back_list_orders_the_pages() {
+    // Sheet 2 has no back: backs exist for sheets 1, 3 only.
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(3)),
+        JobScript::numbered(&[6, 2]),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    assert_eq!(env.code(&["scan", "pass2"]), 0);
+    let (code, v) = env.json(&["session", "resolve", "--missing-back", "2"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["session"]["alignment"]["missing_back"],
+        serde_json::json!([2])
+    );
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    // F1 B1 F2 F3 B3 with tags: 1, 2, 3, 5, 6.
+    assert_eq!(pdf_tags(&env.out_pdf()), vec![1, 2, 3, 5, 6]);
+}
+
+// ---- AC-3 ---------------------------------------------------------------------
+
+#[test]
+fn ac3_jam_in_pass_2_keeps_the_fronts_and_pass_2_can_be_repeated() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)),
+        JobScript::numbered(&backs_reversed(5)).with_jam_at(3),
+        JobScript::numbered(&backs_reversed(5)),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 12, "{v}");
+    assert_eq!(v["error"]["code"], "adf_fault");
+    assert_eq!(v["error"]["details"]["pages"], 2);
+    let session = session_value(&env);
+    assert_eq!(
+        session["pass1"],
+        serde_json::json!({"state": "complete", "pages": 5})
+    );
+    assert_eq!(
+        session["pass2"],
+        serde_json::json!({"state": "interrupted", "pages": 2})
+    );
+    assert_eq!(session["state"], "open");
+
+    // Export is refused while pass 2 is incomplete.
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        53
+    );
+
+    // Pass 2 again: the partial pages are replaced, no --force needed (P2).
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass2"]["pages"], 5);
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), (1..=10).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_jam_in_the_first_pass_is_exit_12_and_leaves_no_empty_session_for_a_new_start() {
+    let env = Env::new(vec![JobScript::numbered(&fronts(4)).with_jam_at(1)]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 12, "{v}");
+    assert!(env.sessions().is_empty(), "an empty new session is removed");
+}
+
+#[test]
+fn a_jam_in_the_first_pass_with_pages_keeps_the_session_for_a_restart() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(4)).with_jam_at(3),
+        JobScript::numbered(&fronts(4)),
+    ]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 12, "{v}");
+    let id = env.only_session_id();
+    assert_eq!(session_value(&env)["pass1"]["state"], "interrupted");
+    // Restart pass 1 of the same session (A.5): no flag needed for `interrupted`.
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--session", &id]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 4);
+    assert_eq!(env.sessions().len(), 1);
+}
+
+// ---- AC-17 --------------------------------------------------------------------
+
+#[test]
+fn ac17_empty_feeder_in_pass_2_keeps_the_session_and_no_back_exports_the_fronts() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)),
+        JobScript::empty_feeder_conflict(),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 11, "{v}");
+    assert_eq!(v["error"]["code"], "adf_empty");
+    let session = session_value(&env);
+    assert_eq!(
+        session["pass2"]["state"], "pending",
+        "pass 2 returns to pending"
+    );
+    assert_eq!(session["state"], "open");
+
+    let (code, v) = env.json(&["session", "resolve", "--no-back"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["state"], "merged");
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), fronts(5));
+}
+
+#[test]
+fn an_empty_feeder_reported_after_job_creation_is_also_exit_11() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(2)),
+        JobScript::empty_feeder(),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    assert_eq!(env.code(&["scan", "pass2"]), 11);
+    assert_eq!(session_value(&env)["pass2"]["state"], "pending");
+}
+
+#[test]
+fn an_empty_feeder_at_the_start_leaves_no_session() {
+    let env = Env::new(vec![JobScript::empty_feeder_conflict()]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 11);
+    assert!(env.sessions().is_empty());
+}
+
+// ---- AC-23 --------------------------------------------------------------------
+
+#[test]
+fn ac23_default_session_rule_none_one_and_several() {
+    let env = Env::new(vec![
+        JobScript::numbered(&[1, 3]),
+        JobScript::numbered(&[5, 7]),
+        JobScript::numbered(&[8, 6]),
+    ]);
+    // None: exit 50.
+    let (code, v) = env.json(&["scan", "status"]);
+    assert_eq!(code, 50, "{v}");
+    assert_eq!(v["error"]["code"], "session_not_found");
+
+    // One: the default works.
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let first = env.only_session_id();
+    let (code, v) = env.json(&["scan", "status"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["id"], first.as_str());
+
+    // A leftover open session does not block a new start; now there are two.
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    assert_eq!(env.sessions().len(), 2);
+    for args in [
+        vec!["scan", "status"],
+        vec!["scan", "pass2"],
+        vec!["scan", "wait"],
+        vec!["scan", "cancel"],
+        vec!["session", "show"],
+        vec!["session", "resolve", "--accept-default"],
+        vec!["export", "-o", "x.pdf"],
+    ] {
+        let (code, v) = env.json(&args);
+        assert_eq!(code, 51, "{args:?}: {v}");
+        assert_eq!(v["error"]["code"], "session_ambiguous");
+        assert_eq!(
+            v["error"]["details"]["candidates"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    // With --session it works, and the pass runs on the chosen session only.
+    let (code, v) = env.json(&["scan", "pass2", "--session", &first]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["id"], first.as_str());
+    // Unknown (but well-formed) ID: exit 50.
+    assert_eq!(
+        env.code(&["scan", "status", "--session", "00000000000000000000000000"]),
+        50
+    );
+    // Malformed ID: usage error.
+    assert_eq!(env.code(&["scan", "status", "--session", "../etc"]), 2);
+}
+
+// ---- restarts and locks ----------------------------------------------------------
+
+#[test]
+fn restarting_a_complete_pass_needs_force_without_a_terminal() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(2)),
+        JobScript::numbered(&[11, 13, 15]),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let id = env.only_session_id();
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--session", &id]);
+    assert_eq!(code, 53, "{v}");
+    assert_eq!(v["error"]["code"], "session_state");
+    // The refused restart changed nothing.
+    assert_eq!(session_value(&env)["pass1"]["pages"], 2);
+    let (code, v) = env.json(&[
+        "scan",
+        "start",
+        "--profile",
+        "invoice",
+        "--session",
+        &id,
+        "--force",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["pass1"]["pages"], 3);
+}
+
+#[test]
+fn pass_2_before_pass_1_and_on_a_simplex_session_is_exit_53() {
+    let env = Env::new(vec![JobScript::numbered(&fronts(2))]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "simplex"]), 0);
+    let (code, v) = env.json(&["scan", "pass2"]);
+    assert_eq!(code, 53, "{v}");
+    // A simplex session is merged after pass 1 and can be exported at once.
+    assert_eq!(session_value(&env)["state"], "merged");
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), vec![1, 3]);
+}
+
+#[test]
+fn a_scanner_locked_by_another_pass_is_exit_13_and_creates_no_session() {
+    let env = Env::new(vec![JobScript::numbered(&fronts(2))]);
+    let store = wendeblatt_core::session::SessionStore::open(env.home()).unwrap();
+    let key = format!("url:{}", env.mock.url());
+    let _held = store.lock_scanner(&key).unwrap();
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice"]);
+    assert_eq!(code, 13, "{v}");
+    assert!(env.sessions().is_empty());
+    assert_eq!(
+        env.mock.jobs_created(),
+        0,
+        "the scanner was never contacted"
+    );
+}
+
+#[test]
+fn a_busy_scanner_is_exit_13_and_a_persistent_503_does_not_hang() {
+    let env = Env::new(vec![
+        JobScript::numbered(&[1]).with_create(Create::AlwaysBusy),
+    ]);
+    let started = Instant::now();
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 13);
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(env.sessions().is_empty());
+}
+
+#[test]
+fn an_unreachable_scanner_is_exit_10() {
+    let env = Env::new(vec![JobScript::numbered(&[1])]);
+    // Port 9 (discard) on loopback: nothing listens.
+    let (code, v) = env.json(&[
+        "scan",
+        "start",
+        "--profile",
+        "invoice",
+        "--scanner",
+        "http://127.0.0.1:9/eSCL",
+    ]);
+    assert_eq!(code, 10, "{v}");
+    assert_eq!(v["error"]["code"], "scanner_unreachable");
+    assert!(env.sessions().is_empty());
+}
+
+#[test]
+fn scanner_and_profile_errors_are_config_errors() {
+    let env = Env::new(vec![JobScript::numbered(&[1])]);
+    for args in [
+        vec!["scan", "start", "--profile", "nope"],
+        vec!["scan", "start", "--profile", "invoice", "--scanner", "nope"],
+        vec![
+            "scan",
+            "start",
+            "--profile",
+            "invoice",
+            "--scanner",
+            "https://scanner.local/eSCL",
+        ],
+        vec!["profile", "show", "nope"],
+    ] {
+        let (code, v) = env.json(&args);
+        assert_eq!(code, 60, "{args:?}: {v}");
+        assert_eq!(v["error"]["code"], "config");
+    }
+    // A resolution the feeder does not offer is refused before a job exists.
+    let env = Env::with_config(
+        vec![JobScript::numbered(&[1])],
+        "[[profiles]]\nslug = \"hires\"\nscanner = \"mock\"\nresolution_dpi = 1200\n",
+    );
+    let (code, v) = env.json(&["scan", "start", "--profile", "hires"]);
+    assert_eq!(code, 60, "{v}");
+    assert_eq!(env.mock.jobs_created(), 0);
+    assert!(env.sessions().is_empty());
+}
+
+#[test]
+fn a_rogue_scanner_response_is_exit_14() {
+    use wendeblatt_scanner::mock::{MockOptions, MockScanner, Script};
+    let env = Env::new(vec![JobScript::numbered(&[1])]);
+    let rogue = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]).with_options(
+        MockOptions {
+            capabilities_body: Some("<ScannerCapabilities><Adf>".into()),
+            ..MockOptions::default()
+        },
+    ));
+    let (code, v) = env.json(&[
+        "scan",
+        "start",
+        "--profile",
+        "invoice",
+        "--scanner",
+        &rogue.url(),
+    ]);
+    assert_eq!(code, 14, "{v}");
+    assert!(env.sessions().is_empty());
+}
+
+// ---- cancel ---------------------------------------------------------------------
+
+fn spawn_slow_pass(env: &Env) -> std::process::Child {
+    let child = env
+        .std_command()
+        .args(["scan", "start", "--profile", "invoice"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_until("the first page", || {
+        let (_, v) = env.json(&["session", "list"]);
+        v["sessions"]
+            .as_array()
+            .and_then(|s| s.first())
+            .is_some_and(|s| s["pass1"]["pages"].as_u64().unwrap_or(0) >= 1)
+    });
+    child
+}
+
+#[test]
+fn scan_cancel_stops_the_worker_with_exit_15_and_keeps_the_session() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),
+    ]);
+    let mut child = spawn_slow_pass(&env);
+
+    let (code, v) = env.json(&["scan", "cancel"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["cancelled"], true);
+    assert_eq!(v["session"]["pass1"]["state"], "interrupted");
+    assert!(v["session"]["pass1"]["pages"].as_u64().unwrap() >= 1);
+
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(15), "the worker exits with 15");
+    assert!(env.mock.delete_count() >= 1, "the eSCL job was cancelled");
+
+    // The session is intact; waiting reports the interruption, and so can a restart.
+    let (code, v) = env.json(&["scan", "wait"]);
+    assert_eq!(code, 15, "{v}");
+    assert_eq!(env.sessions().len(), 1);
+    assert_eq!(env.code(&["session", "show"]), 0);
+    // Nothing running any more: cancel is a no-op.
+    let (code, v) = env.json(&["scan", "cancel"]);
+    assert_eq!(code, 0);
+    assert_eq!(v["cancelled"], false);
+}
+
+#[test]
+fn sigterm_cancels_the_job_and_exits_with_15() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),
+    ]);
+    let mut child = spawn_slow_pass(&env);
+    let killed = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    assert_eq!(child.wait().unwrap().code(), Some(15));
+    assert!(env.mock.delete_count() >= 1);
+    let session = session_value(&env);
+    assert_eq!(session["pass1"]["state"], "interrupted");
+    assert!(session["pass1"]["pages"].as_u64().unwrap() >= 1);
+}
+
+#[test]
+fn a_killed_worker_is_recovered_as_interrupted() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(600)),
+    ]);
+    let mut child = spawn_slow_pass(&env);
+    child.kill().unwrap(); // SIGKILL: no cleanup, the OS drops the lock
+    let _ = child.wait();
+    let (code, v) = env.json(&["scan", "status"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["session"]["pass1"]["state"], "interrupted",
+        "AC-22: stale pass detected"
+    );
+}
+
+// ---- --detach and scan wait --------------------------------------------------------
+
+#[test]
+fn detach_returns_at_once_and_wait_blocks_until_the_pass_is_done() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(3)).with_page_delay(Duration::from_millis(250)),
+        JobScript::numbered(&backs_reversed(3)).with_page_delay(Duration::from_millis(250)),
+    ]);
+    let started = Instant::now();
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(
+        started.elapsed() < Duration::from_millis(700),
+        "returns before the pages are scanned"
+    );
+    assert_eq!(v["detached"], true);
+    assert_eq!(v["exit_reason"], Value::Null);
+    assert_eq!(v["session"]["pass1"]["state"], "running");
+    let id = v["session"]["id"].as_str().unwrap().to_string();
+
+    // A command that needs the lock sees the running worker.
+    assert_eq!(env.code(&["session", "resolve", "--accept-default"]), 52);
+
+    let (code, v) = env.json(&["scan", "wait"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["session"]["id"], id.as_str());
+    assert_eq!(
+        v["session"]["pass1"],
+        serde_json::json!({"state": "complete", "pages": 3})
+    );
+
+    let (code, v) = env.json(&["scan", "pass2", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["pass"], 2);
+    assert_eq!(env.code(&["scan", "wait"]), 0);
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    assert_eq!(pdf_tags(&env.out_pdf()), (1..=6).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_detached_pass_that_cannot_start_fails_synchronously() {
+    let env = Env::new(vec![JobScript::empty_feeder_conflict()]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 11, "{v}");
+    assert_eq!(v["error"]["code"], "adf_empty");
+    let (code, v) = env.json(&["scan", "start", "--profile", "nope", "--detach"]);
+    assert_eq!(code, 60, "{v}");
+}
+
+#[test]
+fn wait_reports_a_jam_of_a_detached_pass_with_exit_12() {
+    let env = Env::new(vec![JobScript::numbered(&fronts(4)).with_jam_at(2)]);
+    let (code, v) = env.json(&["scan", "start", "--profile", "invoice", "--detach"]);
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = env.json(&["scan", "wait"]);
+    assert_eq!(code, 12, "{v}");
+    assert_eq!(v["error"]["code"], "adf_fault");
+    assert_eq!(session_value(&env)["pass1"]["pages"], 1);
+}
+
+#[test]
+fn cancel_works_on_a_detached_pass() {
+    let env = Env::new(vec![
+        JobScript::numbered(&fronts(5)).with_page_delay(Duration::from_millis(500)),
+    ]);
+    assert_eq!(
+        env.code(&["scan", "start", "--profile", "invoice", "--detach"]),
+        0
+    );
+    let (code, v) = env.json(&["scan", "cancel"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["cancelled"], true);
+    assert_eq!(env.code(&["scan", "wait"]), 15);
+}
+
+// ---- purge and export ------------------------------------------------------------
+
+#[test]
+fn purge_removes_sessions_and_export_refuses_incomplete_ones() {
+    let env = Env::new(vec![
+        JobScript::numbered(&[1, 3]),
+        JobScript::numbered(&[5]),
+    ]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    assert_eq!(env.code(&["scan", "start", "--profile", "invoice"]), 0);
+    let ids: Vec<String> = env
+        .sessions()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        env.code(&["session", "purge"]),
+        2,
+        "needs --session, --all or --expired"
+    );
+    let (code, v) = env.json(&["session", "purge", "--session", &ids[0]]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["purged"], serde_json::json!([ids[0]]));
+    // The remaining one is now the default; export needs pass 2 first.
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        53
+    );
+    let (code, v) = env.json(&["session", "purge", "--all"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["purged"], serde_json::json!([ids[1]]));
+    assert!(env.sessions().is_empty());
+    let (code, v) = env.json(&["session", "purge", "--expired"]);
+    assert_eq!(code, 0);
+    assert_eq!(v["purged"], serde_json::json!([]));
+}
+
+#[test]
+fn the_exported_pdf_is_written_atomically_and_not_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new(vec![JobScript::numbered(&[1, 3])]);
+    assert_eq!(env.code(&["scan", "start", "--profile", "simplex"]), 0);
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    let mode = std::fs::metadata(env.out_pdf())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_ne!(
+        mode & 0o044,
+        0,
+        "a user-chosen path follows the umask, not 0600: {mode:o}"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(env.dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+        .collect();
+    assert!(leftovers.is_empty());
+}

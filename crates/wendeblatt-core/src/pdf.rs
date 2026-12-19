@@ -303,7 +303,16 @@ impl<W: Write> PdfBuilder<W> {
     ///
     /// # Errors
     /// [`Error::Storage`] on write errors; [`Error::Usage`] if no page was added.
-    pub fn finish(mut self) -> Result<W> {
+    pub fn finish(self) -> Result<W> {
+        self.finish_counted().map(|(out, _)| out)
+    }
+
+    /// Like [`PdfBuilder::finish`], but also returns the total number of bytes
+    /// written (the size of the finished file).
+    ///
+    /// # Errors
+    /// See [`PdfBuilder::finish`].
+    pub fn finish_counted(mut self) -> Result<(W, u64)> {
         if self.pages.is_empty() {
             return Err(Error::Usage("a PDF needs at least one page".into()));
         }
@@ -331,7 +340,7 @@ impl<W: Write> PdfBuilder<W> {
         );
         self.out.write_all(xref.as_bytes()).map_err(io_err)?;
         self.out.flush().map_err(io_err)?;
-        Ok(self.out.inner)
+        Ok((self.out.inner, self.out.written))
     }
 }
 
@@ -398,8 +407,7 @@ pub fn write_layout_pdf<W: Write>(
         // `bytes` is dropped here: one page of image data at a time.
     }
     let pages = builder.page_count();
-    let written = builder.bytes_written();
-    let out = builder.finish()?;
+    let (out, written) = builder.finish_counted()?;
     Ok((
         out,
         PdfSummary {

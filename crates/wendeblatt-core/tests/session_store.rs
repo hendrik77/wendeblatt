@@ -104,6 +104,9 @@ fn full_duplex_session_exports_pages_in_order() {
     let summary =
         pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false).unwrap();
     assert_eq!(summary.pages, 10);
+    // The reported size is the size of the finished file (page tree, catalog and
+    // cross-reference table included).
+    assert_eq!(summary.bytes, fs::metadata(&out).unwrap().len());
 
     // The expected content in order 1..=10.
     let doc = Document::load_mem(&fs::read(&out).unwrap()).unwrap();

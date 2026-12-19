@@ -86,9 +86,10 @@ fn fail(
     if let Err(e) = guard.record_error(err.code, now()) {
         tracing::warn!("could not record the error: {e}");
     }
-    if created && pages == 0 {
+    if created && pages == 0 && err.code != ExitCode::Cancelled {
         // A brand-new session without a single page is useless: do not leave an
-        // active session behind that would make `--session` mandatory later.
+        // active session behind that would make `--session` mandatory later. A
+        // cancel is the exception: the user asked for the session to stay intact.
         match guard.purge() {
             Ok(()) => return err,
             Err(e) => tracing::warn!("could not remove the empty session: {e}"),

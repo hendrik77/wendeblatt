@@ -44,8 +44,8 @@ over Tailscale, and parses untrusted scanner data.
 
 ### Reference deployment
 The owner's deployment (spec section 10.3a): scanner on the home Wi-Fi only (not on
-Tailscale); Paperless-ngx on the homelab server `dune`, reached on the LAN and via
-Tailscale; three MacBooks, two macOS users. Plaintext eSCL therefore only crosses
+Tailscale); Paperless-ngx on the homelab server `dune`, always reached via its
+Tailscale name (also at home); three MacBooks, two macOS users. Plaintext eSCL therefore only crosses
 the home Wi-Fi (WPA-protected, trusted by the owner). Users are separated by macOS
 accounts: each has their own Keychain item, config and session store.
 

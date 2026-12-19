@@ -623,7 +623,7 @@ The owner's setup, used for Phase 0 tests and gate G2:
 | Element | Setup |
 | --- | --- |
 | Scanner | Epson EcoTank (model to be confirmed in Phase 0) next to the desk, on the home Wi-Fi only. **Not** on Tailscale; scanning always happens on the local network, so mDNS discovery is the primary path and a manual URL the fallback. |
-| Paperless-ngx | Homelab server `dune` on the same local network. Reached on the LAN at home and via Tailscale when travelling. |
+| Paperless-ngx | Homelab server `dune` on the same local network. **Always reached via Tailscale** (MagicDNS name), at home and when travelling; at home Tailscale normally uses a direct LAN path. |
 | Clients | Three MacBooks, two macOS users; both users may scan. Tailscale runs on the MacBooks and on `dune`. |
 
 Consequences:
@@ -634,12 +634,16 @@ Consequences:
 * **Cross-machine scanner contention:** Wendeblatt's scanner lock is local to one
   machine. Two MacBooks starting a pass at the same time are arbitrated by the
   scanner itself (`503`/`409` → exit 13 `scanner_busy`, no data loss).
-* **Recommended Paperless URL:** one HTTPS URL that works at home and away, e.g.
-  `https://dune.<tailnet>.ts.net` with a `tailscale cert` certificate (requires
-  Tailscale running on the MacBook). A LAN-only name (e.g. `dune.local`) is
-  possible with a trusted certificate or the per-server `http` opt-in. Several
-  server entries per user are supported. The owner's current URL and TLS setup
-  are to be recorded before v0.2.
+* **Paperless URL:** the tailnet name of `dune` (owner confirmed 2026-12-19). Upload
+  therefore requires Tailscale to be running on the MacBook; scanning does not.
+  If Tailscale is down, upload fails with exit 30 (`paperless_unreachable`) and
+  the session and PDF are kept for a later `send`; `doctor` hints at Tailscale
+  when the server host is a `*.ts.net` name or a `100.64.0.0/10` address.
+  Recommended: HTTPS with a `tailscale cert` certificate
+  (`https://dune.<tailnet>.ts.net`). A plain `http://` MagicDNS URL is acceptable
+  inside the tailnet (WireGuard-encrypted) but needs the per-server
+  `allow_insecure_http` opt-in. Exact scheme and port are to be recorded before
+  v0.2.
 * **Local Network permission** must be granted per responsible app (Terminal,
   Raycast, Tinycast, later the GUI) on each MacBook; tested in Phase 0.
 

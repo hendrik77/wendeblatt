@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.5 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
+**Version:** 1.6 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, Apple Silicon only (owner decision 2026-12-19)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -869,6 +869,7 @@ context: 10.3, ADR 0014.
 | 1.3 | 2026-12-19 | Revised after the concept review (CR-01 to CR-46), all recommendations accepted at gate G1. Added: session model and lifecycle, retention, exact mismatch alignment and AC-2 sequence, trailing-blank policy, eSCL end-of-pass semantics, Paperless API details, CLI tree and exit-code table, JSON `schema_version` rule, config/log locations, TLS and network context (local network and Tailscale), threat-model reference, PDF pipeline, i18n and accessibility, minimum macOS 14, Paperless-ngx 2.x. Scope reduced to the revised MoSCoW (socket, extension, history, retry queue, split, flatbed, consume folder, profile import/export deferred; URL scheme Should; local PDF export Must). Acceptance criteria rewritten and extended (AC-15 to AC-25). Roadmap aligned with `PLAN.md`. Blank-page marking promoted to Must so that AC-4 and the trailing-blank policy map to a Must. |
 | 1.4 | 2026-12-19 | v0.1 data contracts (Appendix A): session ID and manifest, state machines, locking, restart rules, `session resolve --no-back` (AC-17 reachable), trailing-blank scope, JSON shapes per v0.1 command, eSCL fallback without job info; one running pass per scanner instead of one active session (DR-03 to DR-10, DR-12). |
 | 1.5 | 2026-12-19 | v0.1 implementation notes: `WENDEBLATT_CONFIG` override, `-v` levels, empty config when the file is missing, `session purge` needs an explicit selector, `scan wait` exit codes, deferred commands exit 1; scanner transport is plain HTTP only until v0.2 (`https://` scanner URLs exit 60), B/W is requested as greyscale, `paper_size` is not yet honoured (ADR 0008 and 0009 implementation notes). |
+| 1.6 | 2026-12-19 | Code review fixes (CRV-01 to CRV-12): P6 restores the previous state and old pages are discarded only when the first new page is stored; lock order (session before scanner); `scan cancel` uses a cancel request file instead of signalling a PID; `export` writes `0600` and needs `--force` to overwrite; existing store directories are verified, not chmod'ed; default `max_pixels` 64 Mpx (ceiling 150 Mpx) with reduced-scale decoding; detached zero-page sessions are kept. |
 
 ---
 

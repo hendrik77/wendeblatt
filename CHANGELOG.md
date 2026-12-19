@@ -35,16 +35,6 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   (`--detach`, deferred commands, `scan wait`), 0011 (paths, logging); specification
   v1.5.
 
-### Fixed
-- `wendeblatt-core`: `PdfSummary.bytes` now is the size of the finished PDF (it
-  excluded the page tree, catalog and cross-reference table).
-
-### Known limitations (v0.2)
-- Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.
-- Black-and-white profiles are scanned as 8-bit greyscale; `paper_size` is not
-  honoured yet (the ADF maximum region is used); no mDNS discovery; no log files.
-- Not tested on a real scanner.
-
 - English specification (`docs/SPECIFICATION.md`), translated from the German
   draft v1.2.
 - ADR 0001 (build instead of existing tools), ADR 0002 (Rust as core language),
@@ -87,6 +77,16 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - CI (`.github/workflows/ci.yml`: Linux fmt, clippy, tests, `cargo deny`, `cargo
   audit`, macOS target check, MSRV; macOS build and test; actions pinned by commit
   SHA), Dependabot for cargo and GitHub Actions, `CONTRIBUTING.md`.
+
+### Fixed
+- `wendeblatt-core`: `PdfSummary.bytes` now is the size of the finished PDF (it
+  excluded the page tree, catalog and cross-reference table).
+
+### Known limitations (v0.2)
+- Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.
+- Black-and-white profiles are scanned as 8-bit greyscale; `paper_size` is not
+  honoured yet (the ADF maximum region is used); no mDNS discovery; no log files.
+- Not tested on a real scanner.
 
 ### Changed
 - Commands of v0.2 (`scanner`, `send`, `server`, `doctor`, `session check`, `--send`)

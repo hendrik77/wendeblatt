@@ -1,6 +1,6 @@
 [package]
 name = "wendeblatt-paperless"
-description = "Wendeblatt Paperless-ngx client (skeleton; implemented in v0.2)"
+description = "Wendeblatt Paperless-ngx client: HTTPS upload, task polling, taxonomy, secret store, mock server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,33 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The in-process mock Paperless server (tests, development). Off for release builds.
+mock = ["dep:rcgen"]
+# A file-backed secret store selected by the environment, for integration tests of the
+# CLI binary ONLY. It must never be enabled in a release build (ADR 0010).
+test-store = []
+
 [dependencies]
+wendeblatt-core.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+# HTTP client with rustls and the platform certificate verifier (ADR 0010). No default
+# features: no aws-lc-rs (C toolchain), no bundled webpki roots, no gzip.
+ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
+# TLS library; the pure-Rust-plus-assembly `ring` provider instead of aws-lc-rs.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Multipart boundary (OS entropy), and wiping the Authorization header value.
+getrandom = "0.4"
+zeroize = "1"
+# Mock server only (feature `mock`): throw-away certificate authority for TLS tests.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+wendeblatt-paperless = { path = ".", features = ["mock"] }
 
 [lints]
 workspace = true

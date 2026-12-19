@@ -1,0 +1,48 @@
+# cargo-deny policy (spec 10.6, AC-9). Run: cargo deny check
+
+[graph]
+# Check the dependencies of the platforms we ship or test on.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+# Documented, justified ignores go here with a reason; none at the moment.
+ignore = []
+
+[licenses]
+version = 2
+# Permissive licences compatible with the project's MIT licence.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "0BSD",
+    "BSL-1.0",
+]
+confidence-threshold = 0.9
+# The allow-list is deliberately a little wider than the current tree needs.
+unused-allowed-license = "allow"
+
+[bans]
+# Duplicate versions are reported, not fatal (spec 10.6: bans for duplicates warn).
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace crates use path dependencies, which are not wildcards.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

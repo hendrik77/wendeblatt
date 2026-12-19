@@ -1,0 +1,11 @@
+/target
+**/*.rs.bk
+.DS_Store
+# Local scratch and editor files
+*.swp
+.idea/
+.vscode/
+# Never commit secrets or local config
+.env
+*.pem
+config.toml

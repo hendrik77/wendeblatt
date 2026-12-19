@@ -26,7 +26,10 @@ casks that fail Gatekeeper (current enforcement state not verified here).
    | Keychain service name | `io.github.hendrik77.wendeblatt` |
    | Session store directory | `…/Caches/io.github.hendrik77.wendeblatt/` |
 
-3. **Universal binary** (arm64 + x86_64); **minimum macOS 14**.
+3. **Apple Silicon only** (`aarch64-apple-darwin`); **minimum macOS 14**. Owner
+   decision 2026-12-19 (CR-41): a universal binary was considered and dropped
+   because no Intel Mac is in use; it would double release builds and leave the
+   x86_64 build untested. Revisit only on demand.
 4. **Distribution:** GitHub Releases (zip/dmg with SHA-256 checksums and build
    provenance attestation) and **an own Homebrew tap**: a formula for the CLI and a
    cask for the app. Proposed tap repository: `hendrik77/homebrew-wendeblatt`

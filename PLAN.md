@@ -126,7 +126,7 @@ Paperless and Keychain scope. Implementation notes:
 
 - Threat-model review ([ADR 0014](docs/adr/0014-threat-model.md)), fuzzing of eSCL and URL parsers, memory budget
   test, accessibility pass.
-- Developer ID signing, notarization, universal binary, Homebrew tap
+- Developer ID signing, notarization, Apple Silicon release build, Homebrew tap
   ([ADR 0006](docs/adr/0006-code-signing-and-distribution.md)).
 - Acceptance: all v1.0 ACs incl. AC-9, AC-11, AC-14.
 

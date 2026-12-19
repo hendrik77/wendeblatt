@@ -59,7 +59,7 @@ Planned properties:
 
 ## Requirements (planned)
 
-- macOS 14 or later (Apple Silicon or Intel, universal binary)
+- macOS 14 or later on Apple Silicon (Intel Macs are not supported)
 - A scanner with eSCL/AirScan support and an ADF
 - A Paperless-ngx 2.x instance (for upload; local PDF export works without it)
 

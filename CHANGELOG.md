@@ -89,6 +89,8 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - Not tested on a real scanner.
 
 ### Changed
+- Platform narrowed to Apple Silicon only (CR-41, owner decision); no universal
+  binary.
 - Commands of v0.2 (`scanner`, `send`, `server`, `doctor`, `session check`, `--send`)
   are part of the command tree and exit 1 with "not available in v0.1".
 - Specification raised to version 1.4: one running pass per scanner instead of one

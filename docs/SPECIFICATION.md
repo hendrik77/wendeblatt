@@ -2,7 +2,7 @@
 
 **Version:** 1.5 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
-**Platform:** macOS 14 or later, universal binary (Apple Silicon and Intel)
+**Platform:** macOS 14 or later, Apple Silicon only (owner decision 2026-12-19)
 **License:** MIT (see [`LICENSE`](../LICENSE))
 **Technology core:** Rust (core, scanner client, Paperless client, CLI)
 
@@ -53,8 +53,10 @@ from v0.3, from a Mac GUI.
 
 ## 2. Assumptions, platform and Phase 0 items
 
-1. **Platform:** macOS 14 or later, one universal (arm64 + x86_64) binary
-   (CR-41). Tinycast itself needs macOS 26; that restricts only Tinycast use
+1. **Platform:** macOS 14 or later, **Apple Silicon (arm64) only** (CR-41; owner
+   decision 2026-12-19: all target Macs are Apple Silicon, and one architecture
+   halves release builds and test effort). Intel Macs are unsupported; building
+   from source may work but is not tested. Tinycast itself needs macOS 26; that restricts only Tinycast use
    (section 4, FR-7), not Wendeblatt.
 2. **Development platform:** development and CI start on Linux. `wendeblatt-core`,
    `-scanner` and `-paperless` must build and test on Linux without macOS
@@ -808,7 +810,7 @@ Mirrors [`PLAN.md`](../PLAN.md), which is binding for scheduling.
    marking, profiles; `.app` bundle; optional URL scheme. ACs: 2 and 4 in the
    GUI, 12 if shipped.
 5. **v1.0 – hardening and release:** threat-model review, fuzzing, memory budget,
-   accessibility pass, Developer ID signing, notarization, universal binary,
+   accessibility pass, Developer ID signing, notarization, arm64 release build,
    Homebrew tap. All release-blocking ACs.
 
 ---

@@ -35,6 +35,15 @@ toml = "1"
 time = { version = "0.3", features = ["serde-well-known", "formatting", "parsing"] }
 # Command line parsing (CLI skeleton).
 clap = { version = "4", features = ["derive"] }
+# Blocking HTTP client for eSCL (scanner crate). No TLS in v0.1: scanners are
+# reached over plain HTTP on the LAN or the tailnet; HTTPS with certificate
+# pinning (TOFU) comes with v0.2. Env proxy settings are disabled in code.
+ureq = { version = "3", default-features = false }
+# XML parsing for eSCL responses (no DTD, no entity expansion).
+quick-xml = "0.42"
+# Logging facade and stderr subscriber (CLI).
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

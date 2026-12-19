@@ -1,16 +1,24 @@
 //! Scanner abstraction for Wendeblatt (spec section 7, ADR 0008).
 //!
 //! This crate defines the [`ScannerBackend`] trait that the CLI and the GUI
-//! program against. The eSCL client and the HTTP-level mock scanner are added in
-//! v0.1 part B; further backends (ImageCaptureCore, SANE) are out of scope for
-//! v1.0 and would implement the same trait.
+//! program against, and its eSCL implementation ([`escl`]). The HTTP-level mock
+//! scanner (`mock`, behind the `mock` feature) is a real in-process eSCL server
+//! used by tests and as a development tool. Further backends (ImageCaptureCore,
+//! SANE) are out of scope for v1.0 and would implement the same trait.
 //!
 //! The trait is **blocking** on purpose: a pass runs in a transient worker process
 //! (ADR 0004), and the GUI calls it from a worker thread. Implementations must
 //! enforce the input limits of `wendeblatt_core::Limits` and the end-of-pass table
 //! of ADR 0008 (a jam must never look like a clean end).
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use wendeblatt_core::{ExitCode, Limits};
+
+pub mod escl;
+#[cfg(feature = "mock")]
+pub mod mock;
 
 /// What the scanner advertises for the feeder (spec 7.3). Parameters offered to
 /// the user come from here and nowhere else.
@@ -22,8 +30,70 @@ pub struct Capabilities {
     pub color_modes: Vec<String>,
     /// Maximum feeder region in 1/300 inch (width, height).
     pub max_region: Option<(u32, u32)>,
-    /// Device UUID, if reported.
+    /// Device UUID, if reported (lowercase, without a `uuid:` prefix).
     pub uuid: Option<String>,
+    /// Whether the device advertises an automatic document feeder at all.
+    pub has_feeder: bool,
+    /// Document formats the feeder offers (MIME types), e.g. `image/jpeg`.
+    pub document_formats: Vec<String>,
+    /// Make and model as reported, for messages only.
+    pub make_and_model: Option<String>,
+}
+
+impl Capabilities {
+    /// Checks `params` against what the feeder advertises (spec 7.3): parameters
+    /// the device does not offer are refused before a job is created.
+    ///
+    /// # Errors
+    /// [`ScannerError::Unsupported`] naming the first offending parameter.
+    pub fn validate(&self, params: &ScanParams) -> Result<(), ScannerError> {
+        if !self.has_feeder {
+            return Err(ScannerError::Unsupported(
+                "the scanner does not advertise an automatic document feeder".into(),
+            ));
+        }
+        if !self.document_formats.is_empty()
+            && !self.document_formats.iter().any(|f| f == "image/jpeg")
+        {
+            return Err(ScannerError::Unsupported(
+                "the feeder cannot deliver image/jpeg".into(),
+            ));
+        }
+        if !self.resolutions_dpi.is_empty()
+            && !self.resolutions_dpi.contains(&params.resolution_dpi)
+        {
+            return Err(ScannerError::Unsupported(format!(
+                "{} dpi is not supported by the feeder (advertised: {})",
+                params.resolution_dpi,
+                join_numbers(&self.resolutions_dpi)
+            )));
+        }
+        // B/W is produced client-side from greyscale, so greyscale (or colour,
+        // which the profile asked for explicitly) must be offered natively.
+        let wanted = if params.color { "color" } else { "greyscale" };
+        if !self.color_modes.is_empty() && !self.color_modes.iter().any(|m| m == wanted) {
+            return Err(ScannerError::Unsupported(format!(
+                "colour mode {wanted} is not supported by the feeder (advertised: {})",
+                self.color_modes.join(", ")
+            )));
+        }
+        if let (Some((rw, rh)), Some((mw, mh))) = (params.region, self.max_region)
+            && (rw > mw || rh > mh)
+        {
+            return Err(ScannerError::Unsupported(format!(
+                "region {rw}x{rh} exceeds the feeder maximum {mw}x{mh} (1/300 inch)"
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn join_numbers(values: &[u32]) -> String {
+    values
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Parameters of one pass.
@@ -74,6 +144,10 @@ pub enum ScannerError {
     /// The pass was cancelled (exit 15).
     #[error("cancelled")]
     Cancelled,
+    /// The request cannot be served by this scanner or this build, for example a
+    /// resolution the feeder does not offer or an `https://` scanner URL (exit 60).
+    #[error("not supported: {0}")]
+    Unsupported(String),
 }
 
 impl ScannerError {
@@ -86,12 +160,69 @@ impl ScannerError {
             ScannerError::Busy => ExitCode::ScannerBusy,
             ScannerError::Protocol(_) => ExitCode::ScannerProtocol,
             ScannerError::Cancelled => ExitCode::Cancelled,
+            ScannerError::Unsupported(_) => ExitCode::Config,
         }
     }
 }
 
+/// A cheap, thread-safe handle that cancels a job from another thread (a signal
+/// watcher, for example). After `cancel` returns, a blocked [`ScanJob::next`]
+/// returns [`ScannerError::Cancelled`] soon.
+#[derive(Clone)]
+pub struct CancelHandle {
+    action: Arc<dyn Fn() -> Result<(), ScannerError> + Send + Sync>,
+}
+
+impl CancelHandle {
+    /// Wraps the cancel action of a backend.
+    pub fn new(action: impl Fn() -> Result<(), ScannerError> + Send + Sync + 'static) -> Self {
+        Self {
+            action: Arc::new(action),
+        }
+    }
+
+    /// Cancels the job on the device. Idempotent.
+    ///
+    /// # Errors
+    /// [`ScannerError::Unreachable`] if the device cannot be reached; the local
+    /// job is cancelled regardless.
+    pub fn cancel(&self) -> Result<(), ScannerError> {
+        (self.action)()
+    }
+}
+
+impl std::fmt::Debug for CancelHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CancelHandle")
+    }
+}
+
+/// A scanner found by discovery. Discovery itself (mDNS `_uscan._tcp` and
+/// `_uscans._tcp`) is v0.2; manual URLs are first-class and need none of this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredScanner {
+    /// Service name as advertised.
+    pub name: String,
+    /// Base URL of the eSCL root, including the TXT `rs` path.
+    pub url: String,
+    /// Device UUID from the TXT record, if present.
+    pub uuid: Option<String>,
+}
+
+/// Seam for mDNS discovery (v0.2). Nothing implements it in v0.1.
+pub trait ScannerDiscovery {
+    /// Browses for scanners for at most `timeout`.
+    ///
+    /// # Errors
+    /// [`ScannerError::Unreachable`] if nothing can be browsed.
+    fn discover(&self, timeout: Duration) -> Result<Vec<DiscoveredScanner>, ScannerError>;
+}
+
 /// A running scan job.
 pub trait ScanJob {
+    /// A handle that cancels this job from another thread.
+    fn cancel_handle(&self) -> CancelHandle;
+
     /// Blocks until the next page is available or the pass ends.
     ///
     /// # Errors
@@ -102,7 +233,9 @@ pub trait ScanJob {
     ///
     /// # Errors
     /// [`ScannerError::Unreachable`] if the device cannot be reached.
-    fn cancel(&mut self) -> Result<(), ScannerError>;
+    fn cancel(&mut self) -> Result<(), ScannerError> {
+        self.cancel_handle().cancel()
+    }
 }
 
 /// A scanner the tool can talk to.

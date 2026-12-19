@@ -629,8 +629,9 @@ The owner's setup, used for Phase 0 tests and gate G2:
 Consequences:
 * **Per-user state:** config, sessions, logs and the Keychain token are per macOS
   user and per machine (already the case by design). Each user stores their own
-  Paperless token once per MacBook; separate Paperless accounts per user are
-  recommended so that Paperless records who uploaded what.
+  Paperless token once per MacBook. Each user has their own Paperless account
+  and token (owner confirmed 2026-12-19), so Paperless records who uploaded what
+  and the document owner is set by the server. No shared token exists.
 * **Cross-machine scanner contention:** Wendeblatt's scanner lock is local to one
   machine. Two MacBooks starting a pass at the same time are arbitrated by the
   scanner itself (`503`/`409` → exit 13 `scanner_busy`, no data loss).

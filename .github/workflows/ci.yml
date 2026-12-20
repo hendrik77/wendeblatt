@@ -42,11 +42,17 @@ jobs:
           CC_aarch64_apple_darwin: "true"
           AR_aarch64_apple_darwin: "true"
         run: cargo check --workspace --locked --target aarch64-apple-darwin
+      - name: Clippy for the macOS target
+        # Lints the cfg(macos) code (Keychain, xattr) that the Linux clippy run cannot see.
+        env:
+          CC_aarch64_apple_darwin: "true"
+          AR_aarch64_apple_darwin: "true"
+        run: cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Release binary has no test secret store
         run: |
           cargo build --release --locked -p wendeblatt-cli
-          if strings target/release/wendeblatt | grep -q WENDEBLATT_TEST_SECRET; then
-            echo "the release binary contains the test secret store" >&2
+          if strings target/release/wendeblatt | grep -q WENDEBLATT_TEST_; then
+            echo "the release binary contains a test hook (WENDEBLATT_TEST_*)" >&2
             exit 1
           fi
       - name: Dependency policy (advisories, licences, bans, sources)
@@ -82,7 +88,7 @@ jobs:
         run: cargo +1.89 check --workspace --all-targets --locked
 
   macos:
-    name: macOS (build, test)
+    name: macOS (build, clippy, test)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,5 +99,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build
         run: cargo build --workspace --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked

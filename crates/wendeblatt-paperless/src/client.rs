@@ -533,7 +533,7 @@ impl PaperlessClient {
             }
             match json.get("next").and_then(Value::as_str) {
                 None => return Ok(items),
-                Some(next) => path = self.same_origin_path(next)?,
+                Some(next) => path = Self::same_origin_path(next)?,
             }
         }
         Err(PaperlessError::Rejected(
@@ -546,7 +546,7 @@ impl PaperlessClient {
     /// link from the request `Host` header and a reverse proxy often drops the port or
     /// reports `http`. We request the path ourselves over our own connection settings, so
     /// a link can never move the token to another place.
-    fn same_origin_path(&self, next: &str) -> Result<String> {
+    fn same_origin_path(next: &str) -> Result<String> {
         let foreign = || PaperlessError::ForeignLink;
         let parsed = ureq::http::Uri::try_from(next).map_err(|_| foreign())?;
         let path_and_query = parsed

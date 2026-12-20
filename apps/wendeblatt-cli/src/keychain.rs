@@ -6,8 +6,9 @@
 //! keychain is exit 40 with a hint.
 
 use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
+    delete_generic_password, get_generic_password, set_generic_password_options,
 };
+use security_framework::passwords_options::PasswordOptions;
 use wendeblatt_core::Secret;
 use wendeblatt_paperless::{KEYCHAIN_SERVICE, SecretError, SecretStore, account_for};
 
@@ -17,10 +18,15 @@ const ITEM_NOT_FOUND: i32 = -25300;
 /// `errSecNoDefaultKeychain`, `errSecInvalidKeychain` (locked or no usable keychain).
 const DENIED: [i32; 5] = [-25293, -25308, -128, -25307, -25295];
 
+/// The Keychain item label, for example `Wendeblatt - Paperless home`.
+fn label_for(server: &str) -> String {
+    format!("Wendeblatt - Paperless {server}")
+}
+
 /// The login Keychain.
 pub(crate) struct KeychainStore;
 
-fn map(e: &security_framework::base::Error) -> SecretError {
+fn map(e: security_framework::base::Error) -> SecretError {
     let code = e.code();
     if DENIED.contains(&code) {
         SecretError::Denied(format!("Keychain error {code}"))
@@ -40,24 +46,36 @@ impl SecretStore for KeychainStore {
                 .map(|t| Some(Secret::new(t)))
                 .map_err(|_| SecretError::Backend("the stored token is not text".into())),
             Err(e) if e.code() == ITEM_NOT_FOUND => Ok(None),
-            Err(e) => Err(map(&e)),
+            Err(e) => Err(map(e)),
         }
     }
 
     fn set(&self, server: &str, token: &Secret) -> Result<(), SecretError> {
-        set_generic_password(
-            KEYCHAIN_SERVICE,
-            &account_for(server),
-            token.expose().as_bytes(),
-        )
-        .map_err(|e| map(&e))
+        let store = || {
+            let mut options = PasswordOptions::new_generic_password(
+                KEYCHAIN_SERVICE,
+                &account_for(server),
+            );
+            // Shown in Keychain Access instead of the bare service name.
+            options.set_label(&label_for(server));
+            set_generic_password_options(token.expose().as_bytes(), options)
+        };
+        match store() {
+            // An item written without a label (an older build) does not match the
+            // labelled update query: replace it.
+            Err(e) if e.code() == ITEM_NOT_FOUND => {
+                self.delete(server)?;
+                store().map_err(map)
+            }
+            other => other.map_err(map),
+        }
     }
 
     fn delete(&self, server: &str) -> Result<(), SecretError> {
         match delete_generic_password(KEYCHAIN_SERVICE, &account_for(server)) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ITEM_NOT_FOUND => Ok(()),
-            Err(e) => Err(map(&e)),
+            Err(e) => Err(map(e)),
         }
     }
 }

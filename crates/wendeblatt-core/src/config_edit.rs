@@ -1,4 +1,4 @@
-//! Format-preserving edits of `config.toml` for `server add` and `server remove`.
+//! Format-preserving edits of `config.toml` for `server add|remove` and `scanner add|trust`.
 //!
 //! The file is edited as text with `toml_edit`, so comments and the order of the
 //! user's keys survive. Every result is validated by [`Config::parse`] before it
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
-use crate::config::{Config, ServerConfig};
+use crate::config::{Config, ScannerConfig, ServerConfig};
 use crate::error::{Error, Result};
 use crate::private::write_private_atomic;
 
@@ -51,6 +51,65 @@ pub fn add_server(text: &str, server: &ServerConfig) -> Result<String> {
         array.push(table);
         doc["servers"] = Item::ArrayOfTables(array);
     }
+    let out = doc.to_string();
+    Config::parse(&out)?;
+    Ok(out)
+}
+
+/// Adds a `[[scanners]]` entry (name, url and optionally `uuid` and `cert_sha256`).
+///
+/// # Errors
+/// [`Error::Config`] if the name exists or the result is not a valid configuration.
+pub fn add_scanner(text: &str, scanner: &ScannerConfig) -> Result<String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e| cfg(format!("not valid TOML: {e}")))?;
+    let mut table = Table::new();
+    table["name"] = value(scanner.name.as_str());
+    table["url"] = value(scanner.url.as_str());
+    if let Some(uuid) = &scanner.uuid {
+        table["uuid"] = value(uuid.as_str());
+    }
+    if let Some(fp) = &scanner.cert_sha256 {
+        table["cert_sha256"] = value(fp.as_str());
+    }
+    if let Some(item) = doc.get_mut("scanners") {
+        item.as_array_of_tables_mut()
+            .ok_or_else(|| cfg("`scanners` is not an array of tables"))?
+            .push(table);
+    } else {
+        let mut array = ArrayOfTables::new();
+        array.push(table);
+        doc["scanners"] = Item::ArrayOfTables(array);
+    }
+    let out = doc.to_string();
+    Config::parse(&out)?;
+    Ok(out)
+}
+
+/// Sets (or replaces) `cert_sha256` of the scanner `name`, keeping the rest of the file.
+///
+/// # Errors
+/// [`Error::Config`] if there is no such scanner or the result is not valid.
+pub fn set_scanner_cert(text: &str, name: &str, fingerprint: &str) -> Result<String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e| cfg(format!("not valid TOML: {e}")))?;
+    let array = doc
+        .get_mut("scanners")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or_else(|| cfg(format!("unknown scanner {name:?}")))?;
+    let table = (0..array.len())
+        .find(|i| {
+            array
+                .get(*i)
+                .and_then(|t| t.get("name"))
+                .and_then(Item::as_str)
+                == Some(name)
+        })
+        .and_then(|i| array.get_mut(i))
+        .ok_or_else(|| cfg(format!("unknown scanner {name:?}")))?;
+    table["cert_sha256"] = value(fingerprint);
     let out = doc.to_string();
     Config::parse(&out)?;
     Ok(out)
@@ -219,6 +278,39 @@ mod tests {
         let with_profile = format!("{BASE}\n[[profiles]]\nslug = \"p\"\nserver = \"home\"\n");
         let err = remove_server(&with_profile, "home").unwrap_err();
         assert!(err.to_string().contains("profile \"p\""));
+    }
+
+    #[test]
+    fn scanners_are_added_and_pinned_without_touching_comments() {
+        let fp = "aa:".repeat(31) + "aa";
+        let scanner = ScannerConfig {
+            name: "epson".into(),
+            url: "https://192.0.2.10/eSCL".into(),
+            uuid: Some("6d1f0c3e-0000-4000-8000-0123456789ab".into()),
+            cert_sha256: Some(fp.clone()),
+        };
+        let out = add_scanner(BASE, &scanner).unwrap();
+        assert!(out.contains("# my notes") && out.contains("# keep me"));
+        let cfg = Config::parse(&out).unwrap();
+        assert_eq!(cfg.scanner("epson").unwrap(), &scanner);
+        assert!(add_scanner(&out, &scanner).is_err(), "duplicate name");
+        // Re-pin: replaces the value, keeps the entry.
+        let fp2 = "bb:".repeat(31) + "bb";
+        let out2 = set_scanner_cert(&out, "epson", &fp2).unwrap();
+        assert_eq!(
+            Config::parse(&out2)
+                .unwrap()
+                .scanner("epson")
+                .unwrap()
+                .cert_sha256
+                .as_deref(),
+            Some(fp2.as_str())
+        );
+        assert!(!out2.contains(&fp));
+        assert!(set_scanner_cert(&out, "nope", &fp2).is_err());
+        assert!(set_scanner_cert(BASE, "epson", &fp2).is_err());
+        // An invalid fingerprint never reaches the file.
+        assert!(set_scanner_cert(&out, "epson", "not a fingerprint").is_err());
     }
 
     #[test]

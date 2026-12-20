@@ -19,6 +19,7 @@ fn fast() -> EsclOptions {
         poll_interval: Duration::from_millis(10),
         busy_retries: 2,
         busy_backoff: Duration::from_millis(5),
+        pinned_certificate: None,
     }
 }
 

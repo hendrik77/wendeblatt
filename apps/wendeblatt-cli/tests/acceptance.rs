@@ -462,20 +462,23 @@ fn scanner_and_profile_errors_are_config_errors() {
     for args in [
         vec!["scan", "start", "--profile", "nope"],
         vec!["scan", "start", "--profile", "invoice", "--scanner", "nope"],
-        vec![
-            "scan",
-            "start",
-            "--profile",
-            "invoice",
-            "--scanner",
-            "https://scanner.local/eSCL",
-        ],
         vec!["profile", "show", "nope"],
     ] {
         let (code, v) = env.json(&args);
         assert_eq!(code, 60, "{args:?}: {v}");
         assert_eq!(v["error"]["code"], "config");
     }
+    // An https:// scanner without a pinned certificate is a transport-policy error.
+    let (code, v) = env.json(&[
+        "scan",
+        "start",
+        "--profile",
+        "invoice",
+        "--scanner",
+        "https://scanner.local/eSCL",
+    ]);
+    assert_eq!(code, 31, "{v}");
+    assert!(env.sessions().is_empty());
     // A resolution the feeder does not offer is refused before a job exists.
     let env = Env::with_config(
         vec![JobScript::numbered(&[1])],

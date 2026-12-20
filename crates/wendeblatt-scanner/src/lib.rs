@@ -23,6 +23,7 @@ pub mod discovery;
 pub mod escl;
 #[cfg(feature = "mock")]
 pub mod mock;
+pub mod tls;
 
 /// What the scanner advertises for the feeder (spec 7.3). Parameters offered to
 /// the user come from here and nowhere else.
@@ -148,8 +149,12 @@ pub enum ScannerError {
     /// The pass was cancelled (exit 15).
     #[error("cancelled")]
     Cancelled,
+    /// TLS failed: no pinned certificate for an `https://` scanner, a certificate that
+    /// differs from the pinned one, or a failed handshake (exit 31).
+    #[error("TLS: {0}")]
+    TlsPolicy(String),
     /// The request cannot be served by this scanner or this build, for example a
-    /// resolution the feeder does not offer or an `https://` scanner URL (exit 60).
+    /// resolution the feeder does not offer (exit 60).
     #[error("not supported: {0}")]
     Unsupported(String),
 }
@@ -164,6 +169,7 @@ impl ScannerError {
             ScannerError::Busy => ExitCode::ScannerBusy,
             ScannerError::Protocol(_) => ExitCode::ScannerProtocol,
             ScannerError::Cancelled => ExitCode::Cancelled,
+            ScannerError::TlsPolicy(_) => ExitCode::TlsOrTransportPolicy,
             ScannerError::Unsupported(_) => ExitCode::Config,
         }
     }
@@ -255,6 +261,10 @@ mod tests {
             14
         );
         assert_eq!(ScannerError::Cancelled.exit_code().as_u8(), 15);
+        assert_eq!(
+            ScannerError::TlsPolicy(String::new()).exit_code().as_u8(),
+            31
+        );
         assert_eq!(
             ScannerError::Unreachable(String::new()).exit_code().as_u8(),
             10

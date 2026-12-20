@@ -36,8 +36,13 @@ impl Env {
 
     /// `extra` is appended to the config (more profiles, for example).
     pub fn with_config(jobs: Vec<JobScript>, extra: &str) -> Env {
+        Self::with_script(Script::new(jobs), extra)
+    }
+
+    /// Like `with_config` with a prepared mock script (for example `https` locations).
+    pub fn with_script(script: Script, extra: &str) -> Env {
         let dir = tempfile::tempdir().unwrap();
-        let mock = MockScanner::start(Script::new(jobs));
+        let mock = MockScanner::start(script);
         let env = Env { dir, mock };
         std::fs::write(env.config_path(), env.config_text(extra)).unwrap();
         env

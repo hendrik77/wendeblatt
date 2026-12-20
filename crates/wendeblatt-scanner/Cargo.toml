@@ -10,17 +10,25 @@ publish.workspace = true
 
 [features]
 # The in-process mock eSCL server (tests, development). Off for release builds.
-mock = ["dep:tiny_http", "dep:image"]
+mock = ["dep:tiny_http", "dep:image", "dep:rcgen"]
 
 [dependencies]
 wendeblatt-core.workspace = true
 thiserror.workspace = true
-ureq.workspace = true
+# `rustls-no-provider`: TLS for `https://` scanners with our own pinning verifier (a custom
+# ureq connector); the ring provider is chosen in code. No platform verifier: a scanner
+# certificate is trusted by its pinned fingerprint only.
+ureq = { workspace = true, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# SHA-256 of the pinned leaf certificate.
+sha2 = "0.11"
 quick-xml.workspace = true
 # Mock server only (feature `mock`): small blocking HTTP server on std threads.
 tiny_http = { version = "0.12", optional = true }
 # Mock server only: JPEG encoder for the generated pages.
 image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
+# Mock server only: self-signed certificates for the TLS front of the mock scanner.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"], optional = true }
 # Pure-Rust mDNS/DNS-SD browsing for `_uscan._tcp` and `_uscans._tcp` (spec 7.1). No async
 # runtime, no logging facade: threads and channels only.
 mdns-sd = { version = "0.23", default-features = false }
@@ -34,4 +42,8 @@ workspace = true
 
 [[test]]
 name = "escl_client"
+required-features = ["mock"]
+
+[[test]]
+name = "tls_pinning"
 required-features = ["mock"]

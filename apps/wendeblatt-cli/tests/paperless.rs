@@ -800,7 +800,12 @@ fn doctor_reports_each_check_and_exits_0_when_all_is_well() {
     assert_eq!(scanner["discovery"], "manual");
     let discovery = checks.iter().find(|c| c["id"] == "discovery").unwrap();
     assert_eq!(discovery["status"], "warn");
-    assert!(discovery["hint"].as_str().unwrap().contains("Local Network"));
+    assert!(
+        discovery["hint"]
+            .as_str()
+            .unwrap()
+            .contains("Local Network")
+    );
     for c in checks {
         assert!(["ok", "warn", "fail", "skipped"].contains(&c["status"].as_str().unwrap()));
     }

@@ -6,6 +6,7 @@ use std::time::Duration;
 use wendeblatt_core::ExitCode;
 use wendeblatt_core::config::{Config, ScannerConfig};
 use wendeblatt_scanner::escl::{EsclOptions, EsclScanner, normalise_base_url};
+use wendeblatt_scanner::tls::Fingerprint;
 use wendeblatt_scanner::{MdnsDiscovery, ScannerDiscovery, test_discovery_from_env};
 
 use crate::error::{CliError, CliResult};
@@ -54,7 +55,20 @@ pub(crate) struct ScannerTarget {
 
 impl ScannerTarget {
     /// An eSCL client for this target.
-    pub(crate) fn connect(&self, opts: EsclOptions) -> CliResult<EsclScanner> {
+    pub(crate) fn connect(&self, mut opts: EsclOptions) -> CliResult<EsclScanner> {
+        if is_https(&self.url) {
+            let Some(pin) = &self.cert_sha256 else {
+                return Err(CliError::new(
+                    ExitCode::TlsOrTransportPolicy,
+                    "this https:// scanner has no pinned certificate",
+                )
+                .with_hint(
+                    "Pin it with: wendeblatt scanner add <name> --url <url> (or, for a scanner \
+                     already in the config: wendeblatt scanner trust <name>)",
+                ));
+            };
+            opts.pinned_certificate = Some(Fingerprint::parse(pin)?);
+        }
         Ok(EsclScanner::new(&self.url, opts)?)
     }
 }

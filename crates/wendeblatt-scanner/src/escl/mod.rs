@@ -1,22 +1,29 @@
 //! Blocking eSCL client (spec 7, ADR 0008).
 //!
-//! * Plain HTTP only in v0.1 (LAN and tailnet, decision 12); `https://` is refused
-//!   with [`ScannerError::Unsupported`] until certificate pinning arrives in v0.2.
+//! * `http://` (LAN and tailnet, decision 12) and `https://`. An HTTPS scanner is
+//!   trusted only through its pinned certificate fingerprint ([`crate::tls`], trust on
+//!   first use); without a pin the client refuses to connect (exit 31).
 //! * No redirects and no environment proxy: a scanner is a local device, and the
 //!   job `Location` must be same-origin as the configured base URL.
 //! * The end of a pass follows the decision table of ADR 0008 ([`decide_end`]):
 //!   a `404`/`410` alone never means "clean".
 
+mod trace;
 mod xml;
+
+pub use trace::sanitize_trace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use ureq::http::Uri;
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{Connector, TcpConnector};
 use wendeblatt_core::Limits;
 use wendeblatt_core::text::printable;
 
+use crate::tls::{Fingerprint, PinnedTlsConnector};
 use crate::{
     CancelHandle, Capabilities, PassEnd, ScanJob, ScanParams, ScannerBackend, ScannerError, Step,
 };
@@ -38,6 +45,9 @@ pub struct EsclOptions {
     pub busy_retries: u32,
     /// First backoff after a `503` at job creation; doubled per retry.
     pub busy_backoff: Duration,
+    /// SHA-256 of the leaf certificate an `https://` scanner must present. Required for
+    /// `https://` URLs, ignored for `http://`.
+    pub pinned_certificate: Option<Fingerprint>,
 }
 
 impl Default for EsclOptions {
@@ -49,6 +59,7 @@ impl Default for EsclOptions {
             poll_interval: Duration::from_millis(500),
             busy_retries: 3,
             busy_backoff: Duration::from_millis(500),
+            pinned_certificate: None,
         }
     }
 }
@@ -118,19 +129,27 @@ struct Http {
 }
 
 impl Http {
-    fn new(opts: &EsclOptions) -> Self {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+    fn new(opts: &EsclOptions, pin: Option<Fingerprint>) -> Result<Self, ScannerError> {
+        let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)
             // A scanner is a local device: never go through an environment proxy.
             .proxy(None)
             .timeout_connect(Some(opts.connect_timeout))
-            .build()
-            .into();
-        Self {
+            .build();
+        let agent = match pin {
+            // HTTPS: our own connector, so the pin is the only thing that is trusted.
+            Some(pin) => ureq::Agent::with_parts(
+                config,
+                TcpConnector::default().chain(PinnedTlsConnector::new(pin)?),
+                DefaultResolver::default(),
+            ),
+            None => config.into(),
+        };
+        Ok(Self {
             agent,
             request_timeout: opts.request_timeout,
-        }
+        })
     }
 
     fn map_error(e: &ureq::Error) -> ScannerError {
@@ -138,6 +157,8 @@ impl Http {
             ureq::Error::BodyExceedsLimit(_) => {
                 ScannerError::Protocol("response body exceeds the limit".into())
             }
+            ureq::Error::Rustls(e) => crate::tls::tls_error(e),
+            ureq::Error::Tls(m) => ScannerError::TlsPolicy((*m).to_string()),
             ureq::Error::Timeout(_)
             | ureq::Error::ConnectionFailed
             | ureq::Error::HostNotFound
@@ -233,8 +254,9 @@ impl EsclScanner {
     /// `http://192.168.1.50/eSCL` or `http://printer.tailnet.ts.net:80/eSCL`.
     ///
     /// # Errors
-    /// [`ScannerError::Unsupported`] for an invalid URL or an `https://` URL
-    /// (certificate pinning is v0.2).
+    /// [`ScannerError::Unsupported`] for an invalid URL;
+    /// [`ScannerError::TlsPolicy`] for an `https://` URL without
+    /// [`EsclOptions::pinned_certificate`].
     pub fn new(base_url: &str, opts: EsclOptions) -> Result<Self, ScannerError> {
         let base = normalise_base_url(base_url)?;
         let uri: Uri = base
@@ -242,15 +264,19 @@ impl EsclScanner {
             .map_err(|_| ScannerError::Unsupported("invalid scanner URL".into()))?;
         let origin = Origin::of(&uri)
             .ok_or_else(|| ScannerError::Unsupported("invalid scanner URL".into()))?;
-        if origin.scheme != "http" {
-            return Err(ScannerError::Unsupported(
-                "https:// scanners need certificate pinning, which arrives in v0.2; \
-                 use the http:// URL of the scanner (LAN or tailnet)"
-                    .into(),
-            ));
-        }
+        let pin = if origin.scheme == "https" {
+            Some(opts.pinned_certificate.ok_or_else(|| {
+                ScannerError::TlsPolicy(
+                    "this https:// scanner has no pinned certificate; trust it first \
+                     with: wendeblatt scanner trust <name>"
+                        .into(),
+                )
+            })?)
+        } else {
+            None
+        };
         Ok(Self {
-            http: Arc::new(Http::new(&opts)),
+            http: Arc::new(Http::new(&opts, pin)?),
             base,
             origin,
             opts,
@@ -261,6 +287,40 @@ impl EsclScanner {
     /// The normalised base URL.
     pub fn base_url(&self) -> &str {
         &self.base
+    }
+
+    /// The `ScannerCapabilities` document as the scanner sent it (bounded), for traces.
+    /// It contains device identifiers: pass it through [`sanitize_trace`] before it is
+    /// stored or shared.
+    ///
+    /// # Errors
+    /// See [`ScannerError`].
+    pub fn raw_capabilities(&self) -> Result<Vec<u8>, ScannerError> {
+        self.raw_document("ScannerCapabilities")
+    }
+
+    /// The `ScannerStatus` document as the scanner sent it; see
+    /// [`EsclScanner::raw_capabilities`].
+    ///
+    /// # Errors
+    /// See [`ScannerError`].
+    pub fn raw_status(&self) -> Result<Vec<u8>, ScannerError> {
+        self.raw_document("ScannerStatus")
+    }
+
+    fn raw_document(&self, name: &str) -> Result<Vec<u8>, ScannerError> {
+        let reply = self.http.get(
+            &self.url(name),
+            Limits::default().max_xml_bytes,
+            self.opts.request_timeout,
+        )?;
+        if reply.status != 200 {
+            return Err(ScannerError::Protocol(format!(
+                "{name} returned HTTP {}",
+                reply.status
+            )));
+        }
+        Ok(reply.body)
     }
 
     /// The feeder state from `ScannerStatus` (for example `ScannerAdfLoaded`), made
@@ -862,10 +922,16 @@ mod tests {
     }
 
     #[test]
-    fn https_scanners_are_refused_in_v0_1() {
+    fn https_scanners_need_a_pinned_certificate() {
         let err =
             EsclScanner::new("https://scanner.local/eSCL", EsclOptions::default()).unwrap_err();
-        assert!(matches!(err, ScannerError::Unsupported(m) if m.contains("v0.2")));
+        assert!(matches!(&err, ScannerError::TlsPolicy(m) if m.contains("scanner trust")));
+        assert_eq!(err.exit_code().as_u8(), 31);
+        let pinned = EsclOptions {
+            pinned_certificate: Some(Fingerprint::of_der(b"x")),
+            ..EsclOptions::default()
+        };
+        assert!(EsclScanner::new("https://scanner.local/eSCL", pinned).is_ok());
     }
 
     #[test]

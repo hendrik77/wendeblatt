@@ -18,6 +18,7 @@
 //! mock-escl -- --pages 5`.
 
 pub mod pages;
+pub mod tls;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -242,6 +243,8 @@ pub struct MockOptions {
     pub status_override: Option<(u16, String)>,
     /// Advertise a feeder at all.
     pub has_feeder: bool,
+    /// Scheme of the job `Location` the server returns (`https` behind a [`tls::TlsFront`]).
+    pub location_scheme: String,
 }
 
 impl Default for MockOptions {
@@ -255,6 +258,7 @@ impl Default for MockOptions {
             capabilities_body: None,
             status_override: None,
             has_feeder: true,
+            location_scheme: "http".into(),
         }
     }
 }
@@ -649,8 +653,8 @@ fn create_job(shared: &Shared, request: Request, body: &str, host: Option<&str>)
                         _ => {
                             let authority = host.unwrap_or("127.0.0.1");
                             Some(format!(
-                                "http://{authority}/{}/ScanJobs/{id}",
-                                st.script.options.root
+                                "{}://{authority}/{}/ScanJobs/{id}",
+                                st.script.options.location_scheme, st.script.options.root
                             ))
                         }
                     };

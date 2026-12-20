@@ -60,6 +60,39 @@ pub(crate) enum ScannerCommand {
     Info {
         /// Scanner URL, `uuid:<uuid>` or the name of a `[[scanners]]` entry.
         target: String,
+        /// Save the sanitised ScannerCapabilities and ScannerStatus documents (serial
+        /// numbers, UUIDs, URIs and addresses removed) as XML files in this directory,
+        /// for bug reports and test fixtures.
+        #[arg(long, value_name = "DIR")]
+        raw: Option<std::path::PathBuf>,
+    },
+    /// Add a scanner to the config; an https:// scanner is pinned (trust on first use).
+    Add {
+        /// Scanner name (`[a-z0-9][a-z0-9-]{0,31}`), used by profiles and `--scanner`.
+        name: String,
+        /// eSCL base URL, for example http://192.0.2.10/eSCL.
+        #[arg(long, required_unless_present = "uuid")]
+        url: Option<String>,
+        /// Device UUID: with --url it is stored as the pin; without --url the scanner
+        /// is found by mDNS and its URL is taken from there.
+        #[arg(long)]
+        uuid: Option<String>,
+        /// With --uuid only: use the http:// endpoint even if https:// is offered.
+        #[arg(long, requires = "uuid", conflicts_with = "url")]
+        prefer_http: bool,
+        /// Non-interactive confirmation of an https:// certificate: its SHA-256
+        /// fingerprint as shown by an earlier run.
+        #[arg(long, value_name = "SHA256")]
+        accept_fingerprint: Option<String>,
+    },
+    /// Pin or re-pin the certificate of an https:// scanner (after confirmation).
+    Trust {
+        /// Name of a `[[scanners]]` entry.
+        name: String,
+        /// Non-interactive confirmation: the SHA-256 fingerprint of the certificate the
+        /// scanner presents.
+        #[arg(long, value_name = "SHA256")]
+        accept_fingerprint: Option<String>,
     },
 }
 
@@ -301,6 +334,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn parses_the_full_tree() {
         for args in [
             &["wendeblatt", "--json", "profile", "list"][..],
@@ -372,6 +406,35 @@ mod tests {
             &["wendeblatt", "scanner", "discover"],
             &["wendeblatt", "scanner", "discover", "--timeout", "5"],
             &["wendeblatt", "scanner", "info", "http://x/eSCL"],
+            &["wendeblatt", "scanner", "info", "x", "--raw", "/tmp/trace"],
+            &[
+                "wendeblatt",
+                "scanner",
+                "add",
+                "epson",
+                "--url",
+                "http://x/eSCL",
+            ],
+            &[
+                "wendeblatt",
+                "scanner",
+                "add",
+                "epson",
+                "--uuid",
+                "6d1f0c3e-0000-4000-8000-0123456789ab",
+                "--prefer-http",
+            ],
+            &[
+                "wendeblatt",
+                "scanner",
+                "add",
+                "e",
+                "--url",
+                "https://x/eSCL",
+                "--accept-fingerprint",
+                "aa",
+            ],
+            &["wendeblatt", "scanner", "trust", "epson"],
             &["wendeblatt", "doctor"],
             &["wendeblatt", "config", "path"],
             &["wendeblatt", "-vv", "config", "path"],
@@ -413,6 +476,16 @@ mod tests {
                 "maybe",
             ],
             &["wendeblatt", "export"],
+            &["wendeblatt", "scanner", "add", "epson"],
+            &[
+                "wendeblatt",
+                "scanner",
+                "add",
+                "e",
+                "--url",
+                "http://x",
+                "--prefer-http",
+            ],
         ] {
             assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
         }

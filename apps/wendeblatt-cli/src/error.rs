@@ -117,7 +117,16 @@ impl From<Error> for CliError {
 impl From<ScannerError> for CliError {
     fn from(e: ScannerError) -> Self {
         // Scanner messages can quote device-controlled text (CRV-08).
-        CliError::new(e.exit_code(), printable(&e.to_string(), 300))
+        let mut err = CliError::new(e.exit_code(), printable(&e.to_string(), 300));
+        if matches!(e, ScannerError::TlsPolicy(_)) {
+            err.hint = Some(
+                "If the scanner was reset, replaced or updated, pin its new certificate with: \
+                 wendeblatt scanner trust <name>. If nothing changed, do not continue: another \
+                 device may be answering at the scanner's address."
+                    .into(),
+            );
+        }
+        err
     }
 }
 

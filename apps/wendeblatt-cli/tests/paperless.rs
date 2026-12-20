@@ -500,7 +500,10 @@ fn crw10_the_default_upload_name_uses_local_time() {
     let local = time::PrimitiveDateTime::new(date, clock);
     let expected = time::OffsetDateTime::now_utc() + time::Duration::hours(5);
     let diff = (local.assume_utc() - expected).whole_seconds().abs();
-    assert!(diff < 120, "{name} is not UTC+5 local time (off by {diff}s)");
+    assert!(
+        diff < 120,
+        "{name} is not UTC+5 local time (off by {diff}s)"
+    );
 }
 
 #[test]

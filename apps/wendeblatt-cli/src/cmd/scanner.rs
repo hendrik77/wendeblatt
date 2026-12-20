@@ -339,8 +339,9 @@ fn confirmed_fingerprint(
     }
 }
 
-/// Where a scanner given by UUID is: from mDNS, https preferred.
-fn url_from_discovery(app: &App, uuid: &str, prefer_http: bool) -> CliResult<String> {
+/// Where a scanner given by UUID is: from mDNS, https preferred. The flag says whether
+/// the device also announced an http:// endpoint (the fallback of CRW-02).
+fn url_from_discovery(app: &App, uuid: &str, prefer_http: bool) -> CliResult<(String, bool)> {
     let found = app
         .discovery
         .find_by_uuid(uuid, Duration::from_secs(5))
@@ -357,12 +358,13 @@ fn url_from_discovery(app: &App, uuid: &str, prefer_http: bool) -> CliResult<Str
     } else {
         found.https_url.as_deref().or(found.http_url.as_deref())
     };
-    url.map(str::to_string).ok_or_else(|| {
+    let url = url.map(str::to_string).ok_or_else(|| {
         CliError::new(
             ExitCode::ScannerUnreachable,
             "the scanner announces no usable eSCL endpoint for that transport",
         )
-    })
+    })?;
+    Ok((url, found.http_url.is_some()))
 }
 
 fn entry_json(entry: &ScannerConfig, model: Option<&str>) -> Value {
@@ -402,15 +404,31 @@ fn add(
     {
         return Err(CliError::usage(format!("{u:?} is not a UUID")));
     }
+    let mut http_fallback = false;
     let url = match (url, &uuid) {
         (Some(u), _) => normalise_base_url(u).map_err(CliError::from)?,
         (None, Some(u)) => {
-            normalise_base_url(&url_from_discovery(app, u, prefer_http)?).map_err(CliError::from)?
+            let (found, has_http) = url_from_discovery(app, u, prefer_http)?;
+            http_fallback = has_http && !prefer_http;
+            normalise_base_url(&found).map_err(CliError::from)?
         }
         (None, None) => return Err(CliError::usage("give --url or --uuid")),
     };
     let cert = if is_https(&url) {
-        Some(confirmed_fingerprint(&url, None, accept)?)
+        // CRW-02: the https handshake of an older device can fail although it also
+        // offers plain http. A probe failure carries no fingerprint (a declined or
+        // mismatching one does); point to the http endpoint then.
+        match confirmed_fingerprint(&url, None, accept) {
+            Err(e) if http_fallback && e.details.is_none() => {
+                let uuid = uuid.as_deref().unwrap_or("<uuid>");
+                return Err(e.with_hint(format!(
+                    "This scanner also offers plain http. If its https certificate or TLS \
+                     settings are not accepted, add it over http with: \
+                     wendeblatt scanner add {name} --uuid {uuid} --prefer-http"
+                )));
+            }
+            other => Some(other?),
+        }
     } else {
         if accept.is_some() {
             return Err(CliError::usage(

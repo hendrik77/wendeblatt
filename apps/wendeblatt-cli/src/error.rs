@@ -122,7 +122,10 @@ impl From<ScannerError> for CliError {
             err.hint = Some(
                 "If the scanner was reset, replaced or updated, pin its new certificate with: \
                  wendeblatt scanner trust <name>. If nothing changed, do not continue: another \
-                 device may be answering at the scanner's address."
+                 device may be answering at the scanner's address. If the https handshake \
+                 itself fails (an older device) and the scanner also offers http, add it \
+                 over http instead: wendeblatt scanner add <name> --uuid <uuid> --prefer-http \
+                 (see: wendeblatt scanner discover)."
                     .into(),
             );
         }

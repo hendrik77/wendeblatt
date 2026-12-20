@@ -349,6 +349,62 @@ fn add_by_uuid_takes_the_url_from_mdns() {
 }
 
 #[test]
+fn crw02_a_failing_https_probe_of_a_discovered_scanner_points_to_prefer_http() {
+    let env = Env::new(vec![]);
+    // The device announces https on a port that does not speak TLS, and http as well.
+    let dead_tls = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = dead_tls.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in dead_tls.incoming().flatten() {
+            use std::io::Write;
+            let mut s = s;
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let fixture = write_fixture(
+        &env,
+        &format!(
+            "Epson\thttps://127.0.0.1:{port}/eSCL\t{UUID}\t{}\n",
+            env.mock.url()
+        ),
+    );
+    let run = |extra: &[&str]| {
+        env.command()
+            .env("WENDEBLATT_TEST_DISCOVERY", &fixture)
+            .args(["scanner", "add", "epson", "--uuid", UUID])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
+    assert_eq!(out.status.code(), Some(31));
+    let hint = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        hint.contains("--prefer-http") && hint.contains(UUID),
+        "{hint}"
+    );
+    // The suggested command works and stores the http endpoint.
+    let out = run(&["--prefer-http"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&env.mock.url()));
+}
+
+#[test]
+fn crw02_no_prefer_http_hint_when_the_scanner_offers_no_http() {
+    let env = Env::new(vec![]);
+    let fixture = write_fixture(&env, &format!("Epson\thttps://127.0.0.1:1/eSCL\t{UUID}\n"));
+    let out = env
+        .command()
+        .env("WENDEBLATT_TEST_DISCOVERY", &fixture)
+        .args(["scanner", "add", "epson", "--uuid", UUID])
+        .output()
+        .unwrap();
+    assert_ne!(out.status.code(), Some(0));
+    let hint = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(!hint.contains("--prefer-http"), "{hint}");
+}
+
+#[test]
 fn info_raw_writes_sanitised_traces_with_private_permissions() {
     use std::os::unix::fs::PermissionsExt;
     let env = Env::new(vec![]);

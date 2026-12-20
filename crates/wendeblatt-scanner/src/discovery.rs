@@ -328,18 +328,22 @@ pub const TEST_DISCOVERY_ENV: &str = "WENDEBLATT_TEST_DISCOVERY";
 
 #[cfg(feature = "mock")]
 /// Parses the line format of the test hook: one scanner per line,
-/// `name<TAB>url<TAB>uuid-or-dash`; an `https://` URL makes an HTTPS entry.
+/// `name<TAB>url<TAB>uuid-or-dash[<TAB>http-url]`; an `https://` URL makes an HTTPS entry,
+/// the optional fourth column adds the `http://` endpoint of the same device.
 fn parse_fixture(text: &str) -> Vec<DiscoveredScanner> {
     text.lines()
         .filter_map(|line| {
             let mut f = line.split('\t');
             let (name, url, uuid) = (f.next()?, f.next()?, f.next().unwrap_or("-"));
+            let also_http = f.next().filter(|u| u.starts_with("http://"));
             let https = url.starts_with("https://");
             Some(DiscoveredScanner {
                 name: name.to_string(),
                 url: url.to_string(),
                 https,
-                http_url: (!https).then(|| url.to_string()),
+                http_url: (!https)
+                    .then(|| url.to_string())
+                    .or_else(|| also_http.map(str::to_string)),
                 https_url: https.then(|| url.to_string()),
                 uuid: (uuid != "-").then(|| uuid.to_string()),
                 model: Some("Test Scanner".into()),

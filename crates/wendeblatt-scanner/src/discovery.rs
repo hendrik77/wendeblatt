@@ -162,31 +162,76 @@ pub fn build_url(https: bool, host: &str, port: u16, root: Option<&str>) -> Stri
     format!("{scheme}://{host}{port}{root}")
 }
 
-/// Picks the host for the URL: a routable IPv4 address first (stable and independent
-/// of a `.local` resolver), then a global IPv6 address, then the announced host name.
-/// Link-local IPv6 addresses are skipped (they need a zone identifier).
-pub fn pick_host(addresses: &[IpAddr], hostname: &str) -> String {
+/// Whether an announced address may be used as a scanner address (CRW-13, ADR 0008).
+///
+/// mDNS answers are untrusted input from the whole Wi-Fi: a rogue device could announce a
+/// known scanner UUID with an address that makes Wendeblatt send requests to a service on
+/// this Mac (loopback) or on the internet. Accepted: IPv4 private ranges (RFC 1918),
+/// link-local `169.254/16` (printers use it without DHCP) and the tailnet/CGNAT range
+/// `100.64/10`; IPv6 unique-local `fc00::/7` and global unicast `2000::/3` (a LAN device
+/// with a router-assigned address; this cannot be told from a public one). Everything
+/// else (loopback, unspecified, broadcast, multicast, public IPv4, IPv4-mapped IPv6,
+/// documentation or reserved ranges) is refused. IPv6 link-local needs a zone and is
+/// skipped.
+pub fn is_acceptable_address(addr: &IpAddr) -> bool {
+    match addr {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            v.is_private() || v.is_link_local() || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        IpAddr::V6(v) => {
+            let first = v.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xe000) == 0x2000
+        }
+    }
+}
+
+/// Picks the host for the URL from the announced addresses that pass
+/// [`is_acceptable_address`]: a routable IPv4 address first (stable and independent of a
+/// `.local` resolver), then an IPv6 address. Only if the device announced no address at
+/// all, its own `.local` host name is used. Addresses that are all refused give `None`:
+/// the announcement is ignored, never replaced by a name an attacker chose.
+pub fn pick_host(addresses: &[IpAddr], hostname: &str) -> Option<String> {
     let mut v4: Vec<Ipv4Addr> = addresses
         .iter()
+        .filter(|a| is_acceptable_address(a))
         .filter_map(|a| match a {
-            IpAddr::V4(v) if !v.is_unspecified() && !v.is_multicast() => Some(*v),
-            _ => None,
+            IpAddr::V4(v) => Some(*v),
+            IpAddr::V6(_) => None,
         })
         .collect();
     // Prefer non-link-local (169.254/16) addresses, then the lowest for determinism.
     v4.sort_by_key(|a| (a.is_link_local(), *a));
     if let Some(a) = v4.first() {
-        return a.to_string();
+        return Some(a.to_string());
     }
     let v6 = addresses.iter().find_map(|a| match a {
-        IpAddr::V6(v)
-            if !v.is_unspecified() && !v.is_multicast() && (v.segments()[0] & 0xffc0) != 0xfe80 =>
-        {
-            Some(v.to_string())
-        }
+        IpAddr::V6(v) if is_acceptable_address(a) => Some(v.to_string()),
         _ => None,
     });
-    v6.unwrap_or_else(|| hostname.trim_end_matches('.').to_string())
+    if v6.is_some() {
+        return v6;
+    }
+    let name = hostname.trim_end_matches('.');
+    let usable_name = name
+        .rsplit_once('.')
+        .is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("local"))
+        && valid_local_name(name);
+    // Without any announced address the `.local` name is all there is; with only refused
+    // addresses the announcement is dropped.
+    (addresses
+        .iter()
+        .all(|a| matches!(a, IpAddr::V6(v) if (v.segments()[0] & 0xffc0) == 0xfe80))
+        && usable_name)
+        .then(|| name.to_string())
+}
+
+fn valid_local_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 253
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_')
 }
 
 /// One resolved service instance before merging.
@@ -361,10 +406,11 @@ fn service_of(https: bool, resolved: &mdns_sd::ResolvedService) -> Option<Servic
         // An `rs` that is not URL-safe: ignore the device rather than guess.
         return None;
     }
-    let host = pick_host(&addresses, resolved.get_hostname());
-    if host.is_empty() {
+    // Port 0 is not a service; a refused address drops the announcement (CRW-13).
+    if resolved.get_port() == 0 {
         return None;
     }
+    let host = pick_host(&addresses, resolved.get_hostname())?;
     let url = build_url(https, &host, resolved.get_port(), txt.root.as_deref());
     let fullname = resolved.get_fullname();
     let suffix = format!(".{}", if https { SERVICE_HTTPS } else { SERVICE_HTTP });
@@ -555,27 +601,73 @@ mod tests {
     }
 
     #[test]
-    fn the_host_prefers_routable_ipv4_then_global_ipv6_then_the_name() {
+    fn the_host_prefers_routable_ipv4_then_ipv6_then_the_local_name() {
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
         assert_eq!(
             pick_host(
                 &[
                     ip("169.254.1.1"),
-                    ip("192.0.2.20"),
-                    ip("192.0.2.10"),
+                    ip("192.168.1.20"),
+                    ip("192.168.1.10"),
                     ip("2001:db8::1")
                 ],
                 "x.local."
-            ),
-            "192.0.2.10"
+            )
+            .as_deref(),
+            Some("192.168.1.10")
         );
         assert_eq!(
-            pick_host(&[ip("fe80::1"), ip("2001:db8::1")], "x.local."),
-            "2001:db8::1"
+            pick_host(&[ip("fe80::1"), ip("2001:db8::1")], "x.local.").as_deref(),
+            Some("2001:db8::1")
         );
-        assert_eq!(pick_host(&[ip("fe80::1")], "x.local."), "x.local");
-        assert_eq!(pick_host(&[ip("169.254.1.1")], "x.local."), "169.254.1.1");
-        assert_eq!(pick_host(&[], "x.local."), "x.local");
+        assert_eq!(
+            pick_host(&[ip("fe80::1")], "x.local.").as_deref(),
+            Some("x.local")
+        );
+        assert_eq!(
+            pick_host(&[ip("169.254.1.1")], "x.local.").as_deref(),
+            Some("169.254.1.1")
+        );
+        assert_eq!(pick_host(&[], "x.local.").as_deref(), Some("x.local"));
+    }
+
+    #[test]
+    fn crw13_unusable_addresses_and_names_drop_the_announcement() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        for bad in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.251",
+            "8.8.8.8",
+            "192.0.2.10",
+            "::1",
+            "::",
+            "ff02::fb",
+            "::ffff:192.168.1.1",
+        ] {
+            assert!(!is_acceptable_address(&ip(bad)), "{bad}");
+            // No fallback to the (attacker-chosen) host name either.
+            assert_eq!(pick_host(&[ip(bad)], "x.local."), None, "{bad}");
+        }
+        for good in [
+            "10.1.2.3",
+            "172.16.0.5",
+            "172.31.255.1",
+            "192.168.0.9",
+            "169.254.7.7",
+            "100.100.1.2",
+            "fd12:3456::1",
+            "2a02:810::7",
+        ] {
+            assert!(is_acceptable_address(&ip(good)), "{good}");
+        }
+        assert!(!is_acceptable_address(&ip("172.32.0.1")));
+        assert!(!is_acceptable_address(&ip("100.128.0.1")));
+        // A name that is not a `.local` name is never used.
+        assert_eq!(pick_host(&[], "evil.example.com."), None);
+        assert_eq!(pick_host(&[], "127.0.0.1"), None);
+        assert_eq!(pick_host(&[], "a b.local"), None);
     }
 
     fn service(instance: &str, https: bool, url: &str, uuid: Option<&str>) -> Service {
@@ -638,7 +730,7 @@ mod network_tests {
     use mdns_sd::ServiceInfo;
 
     #[test]
-    fn mdns_loopback_announcement_is_discovered() {
+    fn mdns_loopback_announcement_is_refused() {
         let Ok(announcer) = ServiceDaemon::new() else {
             eprintln!("skipped: no mDNS daemon");
             return;
@@ -667,14 +759,11 @@ mod network_tests {
         std::thread::sleep(Duration::from_millis(300));
         let found = MdnsDiscovery.find_by_uuid(uuid, Duration::from_secs(4));
         let _ = announcer.shutdown();
+        // CRW-13: an announcement with a loopback address is dropped, never offered.
+        // (Where multicast loopback does not work the result is `None` for another reason.)
         match found {
-            Ok(Some(s)) => {
-                assert_eq!(s.name, "Wendeblatt Test Scanner");
-                assert_eq!(s.url, "http://127.0.0.1:18080/eSCL");
-                assert!(!s.https && s.adf);
-                assert_eq!(s.model.as_deref(), Some("Mock Scanner 9000"));
-            }
-            Ok(None) => eprintln!("skipped: multicast loopback is not available here"),
+            Ok(Some(s)) => panic!("a loopback announcement was accepted: {s:?}"),
+            Ok(None) => {}
             Err(e) => eprintln!("skipped: {e}"),
         }
     }

@@ -1903,7 +1903,7 @@ checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
 
 [[package]]
 name = "wendeblatt-cli"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1925,7 +1925,7 @@ dependencies = [
 
 [[package]]
 name = "wendeblatt-core"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "getrandom 0.4.4",
  "image",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "wendeblatt-paperless"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "getrandom 0.4.4",
  "rcgen",
@@ -1968,7 +1968,7 @@ dependencies = [
 
 [[package]]
 name = "wendeblatt-scanner"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "image",
  "mdns-sd",

@@ -82,7 +82,8 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"
 
 # 2. Build and install to ~/.cargo/bin/wendeblatt
-git clone https://github.com/hendrik77/wendeblatt.git && cd wendeblatt
+git clone --branch claude/brave-albattani-olz5rx https://github.com/hendrik77/wendeblatt.git && cd wendeblatt
+# (the branch is needed until the first release is merged into main)
 cargo install --path apps/wendeblatt-cli --locked
 
 # 3. Sign ad hoc, so macOS can attribute Keychain and network permissions to the binary

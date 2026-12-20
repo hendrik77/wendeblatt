@@ -25,6 +25,8 @@ tracing-subscriber.workspace = true
 signal-hook = "0.4"
 # No-echo token prompt on the terminal.
 rpassword = "7"
+# Wipes the buffers a token is read into (already a dependency of the core crates).
+zeroize = "1"
 
 # The Keychain binding (generic passwords). macOS only; the Linux build has no secret
 # store at all (ADR 0010).

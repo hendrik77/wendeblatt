@@ -180,6 +180,38 @@ fn ac5_the_token_appears_nowhere_but_the_secret_store() {
 }
 
 #[test]
+fn crw08_a_token_typed_as_an_argument_is_never_echoed_by_the_usage_error() {
+    let px = Px::new();
+    for args in [
+        vec!["server", "set-token", "mock", TOKEN],
+        vec!["--json", "server", "set-token", "mock", TOKEN],
+        vec!["server", "set-token", "mock", "--token-stdin=", TOKEN],
+        vec!["server", "set-token", "mock", "--token", TOKEN],
+        vec![
+            "server",
+            "add",
+            "other",
+            "--url",
+            "https://h.example",
+            TOKEN,
+        ],
+    ] {
+        let out = px.cmd().args(&args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let all = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!all.contains(TOKEN), "{args:?}: {all}");
+        assert!(!all.is_empty());
+    }
+    // Other commands keep clap's helpful messages.
+    let out = px.cmd().args(["session", "list", "oops"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("oops"));
+}
+
+#[test]
 fn ac5_the_token_is_not_on_the_command_line_of_the_child() {
     let px = Px::new();
     // `--token` does not exist; the value would be a usage error.

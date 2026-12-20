@@ -11,6 +11,7 @@ use std::io::{IsTerminal, Read, Write};
 
 use wendeblatt_core::Secret;
 use wendeblatt_paperless::{SecretError, SecretStore};
+use zeroize::Zeroizing;
 
 use crate::error::{CliError, CliResult};
 
@@ -63,12 +64,7 @@ fn validated(raw: &str) -> CliResult<Secret> {
 /// no-echo prompt on the terminal.
 pub(crate) fn read_token(token_stdin: bool, server: &str) -> CliResult<Secret> {
     if token_stdin {
-        let mut text = String::new();
-        std::io::stdin()
-            .lock()
-            .take(MAX_TOKEN_LEN as u64 * 4)
-            .read_to_string(&mut text)
-            .map_err(|e| CliError::usage(format!("cannot read the token from stdin: {e}")))?;
+        let text = read_limited(std::io::stdin().lock())?;
         let first = text.lines().next().unwrap_or("");
         return validated(first);
     }
@@ -82,14 +78,40 @@ pub(crate) fn read_token(token_stdin: bool, server: &str) -> CliResult<Secret> {
     let _ = write!(err, "Paperless API token for {server} (input is hidden): ");
     let _ = err.flush();
     drop(err);
-    let line = rpassword::read_password()
-        .map_err(|e| CliError::usage(format!("cannot read the token: {e}")))?;
+    let line = Zeroizing::new(
+        rpassword::read_password()
+            .map_err(|e| CliError::usage(format!("cannot read the token: {e}")))?,
+    );
     validated(&line)
+}
+
+/// Reads at most `MAX_TOKEN_LEN * 4` bytes into a buffer that is wiped on drop. The
+/// buffer is allocated once at full size, so growing it never leaves an unwiped copy of
+/// a partial token behind in freed memory.
+fn read_limited(reader: impl Read) -> CliResult<Zeroizing<String>> {
+    let limit = MAX_TOKEN_LEN * 4;
+    let mut text = Zeroizing::new(String::with_capacity(limit + 1));
+    reader
+        .take(limit as u64)
+        .read_to_string(&mut text)
+        .map_err(|e| CliError::usage(format!("cannot read the token from stdin: {e}")))?;
+    Ok(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_read_buffer_never_reallocates_while_a_token_is_read() {
+        // CRW-07: a reallocation would leave an unwiped copy in freed heap memory.
+        let long = "t".repeat(5000);
+        let text = read_limited(long.as_bytes()).unwrap();
+        assert_eq!(text.len(), MAX_TOKEN_LEN * 4);
+        assert_eq!(text.capacity(), MAX_TOKEN_LEN * 4 + 1);
+        let short = read_limited(&b"abc\n"[..]).unwrap();
+        assert_eq!(short.capacity(), MAX_TOKEN_LEN * 4 + 1);
+    }
 
     #[test]
     fn tokens_are_validated_and_trimmed() {

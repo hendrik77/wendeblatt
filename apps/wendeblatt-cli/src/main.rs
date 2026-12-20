@@ -57,6 +57,20 @@ fn dispatch(cli: Cli, out: Out) -> CliResult<()> {
     }
 }
 
+/// Whether the command line is for a command that handles a token (`server set-token`,
+/// `server add`): its usage errors must not quote argument values.
+fn carries_token(args: &[OsString]) -> bool {
+    let words: Vec<&str> = args
+        .iter()
+        .skip(1)
+        .filter_map(|a| a.to_str())
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    words
+        .windows(2)
+        .any(|w| w[0] == "server" && matches!(w[1], "set-token" | "add"))
+}
+
 fn exit(code: ExitCode) -> std::process::ExitCode {
     std::process::ExitCode::from(code.as_u8())
 }
@@ -67,9 +81,22 @@ fn main() -> std::process::ExitCode {
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(e) => {
-            if json_requested
-                && !matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
-            {
+            let informational =
+                matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion);
+            if !informational && echoes_values && carries_token(&args) {
+                // clap would echo the offending value, which may be the token itself.
+                let err = CliError::usage(
+                    "invalid arguments; the offending value is not shown because it could be \
+                     a token. The token is never an argument: use the hidden prompt or \
+                     --token-stdin (see `wendeblatt server set-token --help`)",
+                );
+                Out {
+                    json: json_requested,
+                }
+                .failure(&err);
+                return exit(ExitCode::Usage);
+            }
+            if json_requested && !informational {
                 let message = e.to_string();
                 let first = message
                     .lines()

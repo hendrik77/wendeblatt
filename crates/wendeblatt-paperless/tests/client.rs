@@ -82,6 +82,20 @@ fn the_connection_test_reads_user_and_versions_and_pins_the_api_version() {
 }
 
 #[test]
+fn crw12_an_account_without_ui_permission_can_still_test_the_connection() {
+    let mut script = Script::new(TOKEN);
+    script.ui_settings_forbidden = true;
+    let mock = MockPaperless::start(script);
+    let info = client(&mock).test_connection().unwrap();
+    assert_eq!(info.username, None);
+    assert_eq!(info.api_version.as_deref(), Some("9"));
+    assert_eq!(info.server_version.as_deref(), Some("2.20.5-mock"));
+    let paths: Vec<String> = mock.requests().iter().map(|r| r.path.clone()).collect();
+    assert_eq!(paths, ["/api/ui_settings/", "/api/profile/"]);
+    assert!(!format!("{info:?}").contains("mock-profile-token"));
+}
+
+#[test]
 fn a_server_without_api_version_9_is_reported_clearly() {
     let mut script = Script::new(TOKEN);
     script.api_versions = vec![5];

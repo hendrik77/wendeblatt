@@ -81,18 +81,28 @@ impl Taxonomy {
         }
     }
 
-    /// Resolves a name (case-insensitive, exact) to an ID.
+    /// Resolves a name to an ID: an exact (case-sensitive) match wins; otherwise the
+    /// name is matched ignoring case.
     ///
     /// # Errors
     /// [`PaperlessError::Lookup`] if no item or several items match; the message
     /// lists the matches so the user can pass the numeric ID instead.
     pub fn resolve(&self, kind: Kind, name: &str) -> Result<u64, PaperlessError> {
-        let wanted = name.trim().to_lowercase();
-        let hits: Vec<&Item> = self
+        let trimmed = name.trim();
+        let exact: Vec<&Item> = self
             .items(kind)
             .iter()
-            .filter(|i| i.name.to_lowercase() == wanted)
+            .filter(|i| i.name == trimmed)
             .collect();
+        let wanted = trimmed.to_lowercase();
+        let hits: Vec<&Item> = if exact.len() == 1 {
+            exact
+        } else {
+            self.items(kind)
+                .iter()
+                .filter(|i| i.name.to_lowercase() == wanted)
+                .collect()
+        };
         match hits.as_slice() {
             [one] => Ok(one.id),
             [] => Err(PaperlessError::Lookup(format!(
@@ -204,8 +214,11 @@ mod tests {
         let t = tax(OffsetDateTime::UNIX_EPOCH);
         assert_eq!(t.resolve(Kind::Correspondent, " finanzamt ").unwrap(), 2);
         assert_eq!(t.resolve(Kind::DocumentType, "INVOICE").unwrap(), 4);
-        let e = t.resolve(Kind::Tag, "tax").unwrap_err().to_string();
+        let e = t.resolve(Kind::Tag, "TAX").unwrap_err().to_string();
         assert!(e.contains("7, 8"), "{e}");
+        // CRW-11: the exact spelling wins over the case-insensitive match.
+        assert_eq!(t.resolve(Kind::Tag, "Tax").unwrap(), 7);
+        assert_eq!(t.resolve(Kind::Tag, "tax").unwrap(), 8);
         let e = t.resolve(Kind::Tag, "nope").unwrap_err().to_string();
         assert!(e.contains("numeric ID"), "{e}");
     }

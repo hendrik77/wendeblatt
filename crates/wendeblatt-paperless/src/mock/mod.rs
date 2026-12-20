@@ -116,6 +116,11 @@ pub struct Script {
     pub taxonomy: TaxonomyScript,
     /// Documents a 3.x server lists as `duplicate_documents` of any document.
     pub duplicate_documents: Vec<u64>,
+    /// Answer `403` on `/api/ui_settings/` (an account without UI permissions).
+    pub ui_settings_forbidden: bool,
+    /// Answer an upload that names a correspondent, document type or tag ID that is not
+    /// in the taxonomy with `400` (as Paperless does for an unknown primary key).
+    pub reject_unknown_ids: bool,
 }
 
 impl Script {
@@ -130,6 +135,8 @@ impl Script {
             task: TaskBehavior::Success { document_id: 42 },
             taxonomy: TaxonomyScript::default(),
             duplicate_documents: Vec::new(),
+            ui_settings_forbidden: false,
+            reject_unknown_ids: false,
         }
     }
 }
@@ -476,6 +483,7 @@ fn route(req: &Request, shared: &Shared, tls: bool) -> Option<Vec<u8>> {
     if req.method == "POST" {
         parse_multipart(req, &mut recorded);
     }
+    let unknown_id = script.reject_unknown_ids && has_unknown_id(&script, &recorded);
     lock(&shared.requests).push(recorded);
 
     if !path.starts_with("/api/") {
@@ -499,10 +507,26 @@ fn route(req: &Request, shared: &Shared, tls: bool) -> Option<Vec<u8>> {
         ("X-Version", script.server_version.clone()),
     ];
     match (req.method.as_str(), path) {
+        ("GET", "/api/ui_settings/") if script.ui_settings_forbidden => Some(http_response(
+            403,
+            &headers,
+            "{\"detail\":\"You do not have permission to perform this action.\"}",
+        )),
+        ("GET", "/api/profile/") => Some(http_response(
+            200,
+            &headers,
+            &json!({"email": "", "first_name": "", "last_name": "", "auth_token": "mock-profile-token"})
+                .to_string(),
+        )),
         ("GET", "/api/ui_settings/") => Some(http_response(
             200,
             &headers,
             &json!({"user": {"id": 2, "username": script.username}, "settings": {}}).to_string(),
+        )),
+        ("POST", "/api/documents/post_document/") if unknown_id => Some(http_response(
+            400,
+            &headers,
+            "{\"tags\":[\"Invalid pk - object does not exist.\"]}",
         )),
         ("POST", "/api/documents/post_document/") => upload(&script, shared, &headers),
         ("GET", "/api/tasks/") => Some(task(&script, shared, query, &headers)),
@@ -528,6 +552,19 @@ fn route(req: &Request, shared: &Shared, tls: bool) -> Option<Vec<u8>> {
         }
         _ => Some(http_response(404, &[], "{\"detail\":\"Not found.\"}")),
     }
+}
+
+fn has_unknown_id(script: &Script, req: &RecordedRequest) -> bool {
+    let t = &script.taxonomy;
+    let unknown = |field: &str, items: &[(u64, String)]| {
+        req.field(field).iter().any(|v| {
+            v.parse::<u64>()
+                .is_ok_and(|id| items.iter().all(|(i, _)| *i != id))
+        })
+    };
+    unknown("correspondent", &t.correspondents)
+        || unknown("document_type", &t.document_types)
+        || unknown("tags", &t.tags)
 }
 
 fn upload(script: &Script, shared: &Shared, headers: &[(&str, String)]) -> Option<Vec<u8>> {

@@ -67,6 +67,9 @@ pub enum PaperlessError {
     /// HTTP 403 (exit 33).
     #[error("the account has no permission for this request (HTTP 403)")]
     Forbidden,
+    /// HTTP 400 (exit 34): the server rejected a field, for example an unknown ID.
+    #[error("the server rejected the request (HTTP 400): {0}")]
+    BadRequest(String),
     /// HTTP 413, 406, any other rejection or an unusable response (exit 34).
     #[error("{0}")]
     Rejected(String),
@@ -137,7 +140,7 @@ impl PaperlessError {
             PaperlessError::Unreachable { .. } => ExitCode::PaperlessUnreachable,
             PaperlessError::Unauthorized => ExitCode::Unauthorized,
             PaperlessError::Forbidden => ExitCode::Forbidden,
-            PaperlessError::Rejected(_) => ExitCode::UploadRejected,
+            PaperlessError::Rejected(_) | PaperlessError::BadRequest(_) => ExitCode::UploadRejected,
             PaperlessError::TaskFailed(_) => ExitCode::TaskFailed,
             PaperlessError::Duplicate { .. } => ExitCode::Duplicate,
             PaperlessError::TaskTimeout => ExitCode::TaskTimeout,
@@ -228,6 +231,7 @@ mod tests {
             (PaperlessError::Unauthorized, 32),
             (PaperlessError::Forbidden, 33),
             (PaperlessError::Rejected(String::new()), 34),
+            (PaperlessError::BadRequest(String::new()), 34),
             (PaperlessError::TaskFailed(String::new()), 35),
             (PaperlessError::Duplicate { of: Some(3) }, 36),
             (PaperlessError::TaskTimeout, 37),

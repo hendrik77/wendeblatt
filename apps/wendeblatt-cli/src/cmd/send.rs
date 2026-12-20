@@ -146,13 +146,14 @@ fn resolve_with(tax: &Taxonomy, req: &SendRequest) -> Result<Resolved, Paperless
 }
 
 /// Resolves names through the cached taxonomy; a name that is not found triggers one
-/// fresh fetch (the list may have changed on the server).
+/// fresh fetch (the list may have changed on the server). The flag says whether the
+/// answer came from the cache (it may be stale, see `refresh_names`).
 fn resolve_names(
     app: &App,
     client: &PaperlessClient,
     server: &str,
     req: &SendRequest,
-) -> CliResult<Resolved> {
+) -> CliResult<(Resolved, bool)> {
     let numbers_only = || {
         resolve_with(
             &Taxonomy {
@@ -166,20 +167,29 @@ fn resolve_names(
         )
     };
     if !needs_names(req) {
-        return Ok(numbers_only()?);
+        return Ok((numbers_only()?, false));
     }
-    let cache = app.taxonomy_cache();
-    if let Some(cached) = cache.load(server, now())
+    if let Some(cached) = app.taxonomy_cache().load(server, now())
         && let Ok(resolved) = resolve_with(&cached, req)
     {
-        return Ok(resolved);
+        return Ok((resolved, true));
     }
+    Ok((refresh_names(app, client, server, req)?, false))
+}
+
+/// Fetches the taxonomy afresh, stores it and resolves the names against it.
+fn refresh_names(
+    app: &App,
+    client: &PaperlessClient,
+    server: &str,
+    req: &SendRequest,
+) -> CliResult<Resolved> {
     progress(
         app,
         "Fetching correspondents, document types and tags from Paperless...",
     );
     let fresh = client.fetch_taxonomy(server, now())?;
-    if let Err(e) = cache.store(&fresh) {
+    if let Err(e) = app.taxonomy_cache().store(&fresh) {
         tracing::warn!("the taxonomy cache could not be written: {e}");
     }
     Ok(resolve_with(&fresh, req)?)
@@ -217,8 +227,8 @@ pub(crate) fn send_session(app: &App, id: &SessionId, req: &SendRequest) -> CliR
     let server = resolve_server(&app.config, req.server.as_deref(), profile)?;
     let created = req.created.as_deref().map(parse_created).transpose()?;
     let client = client_for(app, server, ClientOptions::default())?;
-    let resolved = resolve_names(app, &client, &server.name, req)?;
-    let tags = merged_tags(profile, &resolved.tags);
+    let (mut resolved, from_cache) = resolve_names(app, &client, &server.name, req)?;
+    let mut tags = merged_tags(profile, &resolved.tags);
 
     // 3. The PDF.
     let pdf = guard.dir().join("document.pdf");
@@ -240,7 +250,7 @@ pub(crate) fn send_session(app: &App, id: &SessionId, req: &SendRequest) -> CliR
     );
 
     // 4. Upload.
-    let meta = UploadMeta {
+    let mut meta = UploadMeta {
         title: req.title.clone(),
         created,
         correspondent: resolved.correspondent,
@@ -248,7 +258,26 @@ pub(crate) fn send_session(app: &App, id: &SessionId, req: &SendRequest) -> CliR
         tags,
         filename: upload_filename(),
     };
-    let task_id = match client.upload(&pdf, &meta) {
+    let mut result = client.upload(&pdf, &meta);
+    // CRW-11: HTTP 400 for IDs that came from the 24 h cache may mean the object was
+    // deleted on the server. Refresh the cache once and retry if the IDs changed.
+    if from_cache
+        && matches!(result, Err(PaperlessError::BadRequest(_)))
+        && let Ok(fresh) = refresh_names(app, &client, &server.name, req)
+    {
+        tags = merged_tags(profile, &fresh.tags);
+        if fresh.correspondent != resolved.correspondent
+            || fresh.document_type != resolved.document_type
+            || fresh.tags != resolved.tags
+        {
+            resolved = fresh;
+            meta.correspondent = resolved.correspondent;
+            meta.document_type = resolved.document_type;
+            meta.tags = tags;
+            result = client.upload(&pdf, &meta);
+        }
+    }
+    let task_id = match result {
         Ok(task) => task,
         Err(e) => return Err(fail_kept(&mut guard, id, e)),
     };

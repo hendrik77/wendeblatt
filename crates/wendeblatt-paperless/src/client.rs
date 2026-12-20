@@ -248,9 +248,9 @@ impl PaperlessClient {
                  (host, port and any sub-path)"
                     .into(),
             )),
-            400 => Err(PaperlessError::Rejected(format!(
-                "the server rejected the request (HTTP 400): {}",
-                printable(&String::from_utf8_lossy(&body), 200)
+            400 => Err(PaperlessError::BadRequest(printable(
+                &String::from_utf8_lossy(&body),
+                200,
             ))),
             other => Err(PaperlessError::Rejected(format!(
                 "unexpected answer from the server (HTTP {other})"
@@ -330,13 +330,21 @@ impl PaperlessClient {
     // ---- API --------------------------------------------------------------------
 
     /// The connection test of `server test` and `doctor`: an authenticated read of
-    /// `/api/ui_settings/` (every account may read it).
+    /// `/api/ui_settings/` (user name and versions). That view needs the "view UI
+    /// settings" permission in 2.20 and 3.5; an account that may only upload gets 403
+    /// there, so the test then falls back to `/api/profile/`, which every logged-in
+    /// account may read (the user name is then unknown). The profile body contains the
+    /// account's own token; it is parsed only to check that it is JSON and dropped.
     ///
     /// # Errors
     /// See [`PaperlessError`]: unreachable (30), TLS (31), 401 (32), 403 (33), or an
     /// answer that is not Paperless-ngx JSON (34).
     pub fn test_connection(&self) -> Result<ServerInfo> {
-        let reply = self.get("ui_settings/")?;
+        let (reply, with_user) = match self.get("ui_settings/") {
+            Ok(reply) => (reply, true),
+            Err(PaperlessError::Forbidden) => (self.get("profile/")?, false),
+            Err(e) => return Err(e),
+        };
         let json: Value = serde_json::from_slice(&reply.body).map_err(|_| {
             PaperlessError::Rejected(
                 "the answer is not Paperless-ngx API data; check the server URL (a web page \
@@ -350,6 +358,7 @@ impl PaperlessClient {
             username: json
                 .pointer("/user/username")
                 .and_then(Value::as_str)
+                .filter(|_| with_user)
                 .map(|u| printable(u, 80)),
         })
     }

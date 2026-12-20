@@ -401,6 +401,40 @@ fn send_uploads_with_metadata_confirms_and_purges() {
 }
 
 #[test]
+fn crw11_a_stale_cached_id_is_refreshed_once_and_the_upload_retried() {
+    let mut script = PScript::new(TOKEN);
+    script.taxonomy.tags = vec![(7, "Tax".into())];
+    let px = Px::with(script);
+    px.scan();
+    let (code, v) = px.json(&["send", "--tag", "Tax"]);
+    assert_eq!(code, 0, "{v}");
+    // The tag is deleted and created again on the server; the cache still says 7.
+    px.paperless.update(|s| {
+        s.taxonomy.tags = vec![(9, "Tax".into())];
+        s.reject_unknown_ids = true;
+    });
+    px.scan();
+    let (code, v) = px.json(&["send", "--tag", "Tax"]);
+    assert_eq!(code, 0, "{v}");
+    let uploads = px.paperless.uploads();
+    assert_eq!(uploads.len(), 3, "first, rejected, retried");
+    assert_eq!(uploads[1].field("tags"), vec!["7"]);
+    assert_eq!(uploads[2].field("tags"), vec!["9"]);
+}
+
+#[test]
+fn crw11_a_400_for_a_numeric_id_is_not_retried() {
+    let mut script = PScript::new(TOKEN);
+    script.reject_unknown_ids = true;
+    let px = Px::with(script);
+    px.scan();
+    let (code, v) = px.json(&["send", "--tag", "55"]);
+    assert_eq!(code, 34, "{v}");
+    assert_eq!(px.paperless.uploads().len(), 1);
+    assert_eq!(px.state(), "merged");
+}
+
+#[test]
 fn an_unknown_correspondent_name_is_a_usage_error_before_the_upload() {
     let px = Px::new();
     px.scan();

@@ -86,3 +86,31 @@ Suggested additions to `docs/guides/g2-test-checklist.md`: (a) `server add` with
 **Tests (priority 5)**: AC-5, 7, 8, 11, 13, 20 and 21 (except the system-CA clause, CRW-03) have meaningful tests; the polling tests use bounded time (the only timing assertion of note, 3 to 12 polls in 400 ms, has room and did not flake in three runs). The Keychain module has no automated test (not testable on Linux); the macOS CI job builds and tests but never ran in this review.
 
 **Not reviewed in depth**: the v0.1 scan pipeline and session store (covered by the v0.1 review), ADR text beyond the cited decisions, the GUI (does not exist yet), anything that needs the physical Epson scanner or a Mac.
+
+## Resolution (2026-12-20)
+
+All 17 findings are resolved before the first hardware test (gate G2). Commit hashes are in the `git log` of branch `claude/brave-albattani-olz5rx`; regression tests were added with each fix (CONFIRMED items: test and fix together in one commit).
+
+| ID | Status | Resolution | Commit |
+| --- | --- | --- | --- |
+| CRW-01 | Fixed | Only path and query of `next` are used and requested on the configured server; scheme, host and port of the link are ignored. A link without `/api/` is still exit 31. Test: link with another host and port is followed on the own origin, nothing reaches the other server. | `76cba2c` |
+| CRW-02 | Fixed (decision) | `_uscans` stays the first choice (ADR 0008 and 0014, no silent downgrade). A failing TLS probe of a discovered scanner that also offers `_uscan` prints the exact `scanner add <name> --uuid <uuid> --prefer-http` command; the exit-31 hint of a stored scanner names `--prefer-http` too. README, G2 checklist (with "record the handshake error text") and spec updated. | `d925c8b`, `3e8d28c` |
+| CRW-03 | Fixed | On Linux the platform verifier reads `SSL_CERT_FILE`, so a CLI test now proves "system-trusted CA works without a PEM" and "a `ca_file` replaces the system trust". The macOS Keychain trust store cannot be tested on Linux: explicit G2 checklist item added. | `3e8d28c` |
+| CRW-04 | Fixed | The task entry must carry the requested `task_id`; a different or missing id gives exit 34 ("different task"), the session stays `uploaded`, nothing is purged. Client and CLI tests. | `76cba2c` |
+| CRW-05 | Fixed | `map()` takes the error by value; `cargo clippy ... --target aarch64-apple-darwin -- -D warnings` is clean and runs in the Linux job (macOS target) and in the macOS job (native). CONTRIBUTING lists the command. | `ec1c784` |
+| CRW-06 | Fixed (limitation documented) | Host validation now applies to everything that is not a bracketed IPv6 literal: `https://::1/`, `https://a:b:80/` and similar are refused. The UI-segment limitation for sub-path prefixes (`/mail/paperless`) is documented in the module and tested; no safe rule distinguishes it from a pasted UI path. | `c8d1203` |
+| CRW-07 | Fixed | Stdin buffer and prompt line are `Zeroizing<String>`; the stdin buffer is allocated once so it never reallocates (test asserts the capacity). | `c49d9f1` |
+| CRW-08 | Fixed | Usage errors of `server set-token` and `server add` (except "missing argument") are replaced by a generic message without the value, in text and JSON; other commands keep clap's messages. | `c49d9f1`, `7cce91d` |
+| CRW-09 | Fixed | Rotation takes an exclusive `File::lock` on `wendeblatt.log.lock` and re-checks the size under it; log and lock files open with `O_NOFOLLOW` (nix `OFlag`, no unsafe). Concurrency test: 8 writers, no line lost or duplicated. | `7cce91d` |
+| CRW-10 | Fixed | The default upload file name uses local time (`time` with `local-offset`, one new tiny crate `num_threads`; UTC fallback). Test with `TZ=XXX-5`. | `b62a4b9` |
+| CRW-11 | Fixed | HTTP 400 after IDs from the cache refreshes the taxonomy once and retries if the IDs changed; a numeric ID is never retried. Exact-case match wins before the case-insensitive match. New `PaperlessError::BadRequest` (still exit 34). | `28eaf0d` |
+| CRW-12 | Fixed | Sources of 2.20.5 and 3.5.1 checked: tags and others need `view_*`, statistics reads all document content, `/api/profile/` needs only a login. `server test` tries `ui_settings` and falls back to `/api/profile/` on 403 (no user name then; the body holds the account's own token and is not kept). `scripts/contract-test.sh` checks the endpoint on both versions. | `28eaf0d`, final commit |
+| CRW-13 | Fixed (decision in ADR 0008) | Accepted: RFC 1918, `169.254/16`, `100.64/10`, IPv6 ULA and global unicast; dropped: loopback, unspecified, broadcast, multicast, public IPv4, IPv4-mapped IPv6, port 0. Refused addresses are never replaced by the announced name. | `157b3a9` |
+| CRW-14 | Fixed | Mock TLS front can present a certificate with another key (client fails with `BadSignature`), use an RSA 2048 test key and be limited to TLS 1.2 or 1.3. Tests for all four cases. | `7583bca` |
+| CRW-15 | Fixed | CI greps the release binary for `WENDEBLATT_TEST_`; checked locally (0 hits). | `ec1c784` |
+| CRW-16 | Fixed | README: `xcode-select --install`, toolchain wording, "Requirements", Keychain notes, `--prefer-http`. Spec A.11 now names `ScannerCapabilities.xml`, `ScannerStatus.xml` and `mdns-fallback-to-stored-url` as the code does. | `3e8d28c` |
+| CRW-17 | Fixed (not testable here) | Keychain items carry the label "Wendeblatt - Paperless <server>"; an older unlabelled item is replaced on the next `set-token`. Type-checked and linted for macOS; behaviour is part of the G2 Keychain items. Re-prompt behaviour after reinstall documented in the README. | `ec1c784` |
+
+Checklist additions (five suggested items plus the notification tick) are in `docs/guides/g2-test-checklist.md`.
+
+**Verification after the fixes:** `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, the same for `aarch64-apple-darwin`, `cargo test --workspace` (391 tests, run twice), `cargo deny check`, `cargo audit`, `cargo +1.89 check --workspace --all-targets --locked` and `shellcheck` are all green; `scripts/contract-test.sh` passes on Paperless-ngx 2.20.5 and 3.5.1.

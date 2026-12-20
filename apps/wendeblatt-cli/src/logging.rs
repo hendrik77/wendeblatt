@@ -231,7 +231,7 @@ mod tests {
                 "wendeblatt.log.lock"
             ]
         );
-        for n in names.iter().filter(|n| !n.ends_with(".lock")) {
+        for n in names.iter().filter(|n| *n != "wendeblatt.log.lock") {
             let p = dir.path().join(n);
             assert!(fs::metadata(&p).unwrap().len() <= 100, "{n}");
             assert_eq!(mode(&p), 0o600, "{n}");

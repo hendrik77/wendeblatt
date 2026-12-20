@@ -20,6 +20,9 @@ for _ in $(seq 1 100); do
   sleep 5
 done
 [ -n "$token" ] || { echo "Paperless did not come up" >&2; "${compose[@]}" logs --tail 40 paperless >&2; exit 1; }
+# The connection test falls back to /api/profile/ for accounts without UI permissions.
+curl -fsS -H "Authorization: Token $token" -H "Accept: application/json; version=9" \
+  "$base/api/profile/" >/dev/null || { echo "/api/profile/ is not readable" >&2; exit 1; }
 export PAPERLESS_CONTRACT_URL="$base" PAPERLESS_CONTRACT_TOKEN="$token"
 cargo test -p wendeblatt-paperless --test contract -- --ignored --nocapture
 }

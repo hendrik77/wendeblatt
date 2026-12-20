@@ -10,7 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use rcgen::{CertificateParams, KeyPair, SanType};
+use rcgen::{CertificateParams, KeyPair, PKCS_RSA_SHA256, SanType};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
 
 use crate::tls::Fingerprint;
 
@@ -28,13 +31,29 @@ impl SelfSigned {
     /// # Panics
     /// If generation fails (a test environment problem).
     pub fn generate() -> Self {
-        let key = KeyPair::generate().expect("a key pair");
+        Self::with_key(&KeyPair::generate().expect("a key pair"))
+    }
+
+    /// Like [`SelfSigned::generate`] with an RSA 2048 key (what an older Epson firmware
+    /// may present). The key is a throw-away test key in the repository
+    /// (`test_rsa_2048_pkcs8.der`); it protects nothing.
+    ///
+    /// # Panics
+    /// If the embedded key cannot be used.
+    pub fn generate_rsa() -> Self {
+        let der = PrivatePkcs8KeyDer::from(include_bytes!("test_rsa_2048_pkcs8.der").to_vec());
+        let key = KeyPair::from_pkcs8_der_and_sign_algo(&der, &PKCS_RSA_SHA256)
+            .expect("the embedded RSA test key");
+        Self::with_key(&key)
+    }
+
+    fn with_key(key: &KeyPair) -> Self {
         let mut params =
             CertificateParams::new(vec!["scanner.invalid".to_string()]).expect("parameters");
         params.subject_alt_names.push(SanType::IpAddress(
             "127.0.0.1".parse().expect("an IP address"),
         ));
-        let cert = params.self_signed(&key).expect("a certificate");
+        let cert = params.self_signed(key).expect("a certificate");
         Self {
             cert_der: cert.der().to_vec(),
             key_der: key.serialize_der(),
@@ -44,6 +63,26 @@ impl SelfSigned {
     /// The SHA-256 fingerprint of the certificate.
     pub fn fingerprint(&self) -> Fingerprint {
         Fingerprint::of_der(&self.cert_der)
+    }
+}
+
+/// Protocol versions a [`TlsFront`] offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TlsVersions {
+    /// TLS 1.3 and 1.2.
+    Both,
+    /// Only TLS 1.2.
+    Tls12Only,
+    /// Only TLS 1.3.
+    Tls13Only,
+}
+
+#[derive(Debug)]
+struct Fixed(Arc<CertifiedKey>);
+
+impl ResolvesServerCert for Fixed {
+    fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        Some(Arc::clone(&self.0))
     }
 }
 
@@ -117,20 +156,63 @@ impl TlsFront {
     /// # Panics
     /// If no port can be bound or the certificate is unusable (a test helper).
     pub fn start(upstream: SocketAddr, identity: &SelfSigned) -> Self {
+        Self::start_with(upstream, identity, identity, TlsVersions::Both)
+    }
+
+    /// Starts a front that presents the certificate of `cert_of` but signs the handshake
+    /// with the key of `key_of`: a peer that copied a certificate (which is public)
+    /// without owning its private key.
+    ///
+    /// # Panics
+    /// As [`TlsFront::start`].
+    pub fn start_impersonating(
+        upstream: SocketAddr,
+        cert_of: &SelfSigned,
+        key_of: &SelfSigned,
+    ) -> Self {
+        Self::start_with(upstream, cert_of, key_of, TlsVersions::Both)
+    }
+
+    /// Starts a front restricted to the given protocol versions.
+    ///
+    /// # Panics
+    /// As [`TlsFront::start`].
+    pub fn start_versions(
+        upstream: SocketAddr,
+        identity: &SelfSigned,
+        versions: TlsVersions,
+    ) -> Self {
+        Self::start_with(upstream, identity, identity, versions)
+    }
+
+    fn start_with(
+        upstream: SocketAddr,
+        cert_of: &SelfSigned,
+        key_of: &SelfSigned,
+        versions: TlsVersions,
+    ) -> Self {
         #[allow(deprecated)] // the ring provider, as the client uses
-        let provider = rustls::crypto::ring::default_provider();
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
-            .with_safe_default_protocol_versions()
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let key = rustls::crypto::ring::sign::any_supported_type(
+            &rustls::pki_types::PrivateKeyDer::try_from(key_of.key_der.clone())
+                .expect("a PKCS#8 key"),
+        )
+        .expect("a supported key");
+        // `CertifiedKey::new` does not check that key and certificate belong together.
+        let certified = Arc::new(CertifiedKey::new(
+            vec![CertificateDer::from(cert_of.cert_der.clone())],
+            key,
+        ));
+        let versions: &[&'static rustls::SupportedProtocolVersion] = match versions {
+            TlsVersions::Both => &[&rustls::version::TLS13, &rustls::version::TLS12],
+            TlsVersions::Tls12Only => &[&rustls::version::TLS12],
+            TlsVersions::Tls13Only => &[&rustls::version::TLS13],
+        };
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(versions)
             .expect("protocol versions")
             .with_no_client_auth()
-            .with_single_cert(
-                vec![rustls::pki_types::CertificateDer::from(
-                    identity.cert_der.clone(),
-                )],
-                rustls::pki_types::PrivateKeyDer::try_from(identity.key_der.clone())
-                    .expect("a PKCS#8 key"),
-            )
-            .expect("a usable certificate");
+            .with_cert_resolver(Arc::new(Fixed(certified)));
         let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind the TLS front");
         listener.set_nonblocking(true).expect("non-blocking");

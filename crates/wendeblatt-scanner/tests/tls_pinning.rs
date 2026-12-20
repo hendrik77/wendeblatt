@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use wendeblatt_core::Limits;
 use wendeblatt_scanner::escl::{EsclOptions, EsclScanner};
-use wendeblatt_scanner::mock::tls::{SelfSigned, TlsFront};
+use wendeblatt_scanner::mock::tls::{SelfSigned, TlsFront, TlsVersions};
 use wendeblatt_scanner::mock::{JobScript, MockOptions, MockScanner, Script};
 use wendeblatt_scanner::tls::{Fingerprint, probe_fingerprint};
 use wendeblatt_scanner::{ScanParams, ScannerBackend, ScannerError, Step};
@@ -144,4 +144,72 @@ fn a_server_that_does_not_speak_tls_is_an_error_not_a_hang() {
         ScannerError::TlsPolicy(_) | ScannerError::Unreachable(_) | ScannerError::Protocol(_)
     ));
     assert!(probe_fingerprint("127.0.0.1", port, Duration::from_secs(2)).is_err());
+}
+
+/// Runs a capabilities request against a front with `identity` pinned.
+fn capabilities_through(front: &TlsFront, pin: &SelfSigned) -> Result<(), ScannerError> {
+    let scanner = EsclScanner::new(&front.url("eSCL"), options(Some(pin.fingerprint()))).unwrap();
+    scanner.capabilities().map(|_| ())
+}
+
+#[test]
+fn crw14_a_peer_with_the_pinned_certificate_but_another_key_is_refused() {
+    // The certificate is public; only the owner of its private key may complete the
+    // handshake. A front that presents the pinned certificate and signs with another
+    // key must fail the handshake signature check (the pin alone would pass).
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]));
+    let genuine = SelfSigned::generate();
+    let thief = SelfSigned::generate();
+    let front = TlsFront::start_impersonating(mock.addr(), &genuine, &thief);
+    let err = capabilities_through(&front, &genuine).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ScannerError::TlsPolicy(_) | ScannerError::Unreachable(_)
+        ),
+        "{err:?}"
+    );
+    assert!(
+        mock.requests().is_empty(),
+        "no request may reach the scanner"
+    );
+    // The same front with the right key works (the test setup is sound).
+    let ok = TlsFront::start(mock.addr(), &genuine);
+    capabilities_through(&ok, &genuine).expect("the real key");
+}
+
+#[test]
+fn crw14_the_signature_check_also_covers_an_rsa_certificate() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]));
+    let rsa = SelfSigned::generate_rsa();
+    let other = SelfSigned::generate();
+    let front = TlsFront::start_impersonating(mock.addr(), &rsa, &other);
+    assert!(capabilities_through(&front, &rsa).is_err());
+    assert!(mock.requests().is_empty());
+}
+
+#[test]
+fn crw14_an_rsa_certificate_pins_and_works_on_tls_12_and_13() {
+    for versions in [
+        TlsVersions::Both,
+        TlsVersions::Tls12Only,
+        TlsVersions::Tls13Only,
+    ] {
+        let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]));
+        let rsa = SelfSigned::generate_rsa();
+        let front = TlsFront::start_versions(mock.addr(), &rsa, versions);
+        capabilities_through(&front, &rsa).unwrap_or_else(|e| panic!("{versions:?}: {e}"));
+        let addr = front.addr();
+        let fp = probe_fingerprint(&addr.ip().to_string(), addr.port(), Duration::from_secs(3))
+            .unwrap_or_else(|e| panic!("probe {versions:?}: {e}"));
+        assert_eq!(fp, rsa.fingerprint(), "{versions:?}");
+    }
+}
+
+#[test]
+fn crw14_an_ecdsa_certificate_works_on_tls_12_only() {
+    let mock = MockScanner::start(Script::new(vec![JobScript::numbered(&[1])]));
+    let ec = SelfSigned::generate();
+    let front = TlsFront::start_versions(mock.addr(), &ec, TlsVersions::Tls12Only);
+    capabilities_through(&front, &ec).expect("TLS 1.2 with ECDSA");
 }

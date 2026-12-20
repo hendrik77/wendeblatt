@@ -468,3 +468,31 @@ fn paper_size_selects_the_scan_region_and_is_checked_against_the_feeder() {
     assert_eq!(code, 60, "{v}");
     assert_eq!(env.mock.jobs_created(), 0);
 }
+
+#[test]
+fn every_command_is_logged_to_a_private_file_with_the_exit_code_but_no_message() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = duplex_env();
+    assert_eq!(
+        env.code(&["scan", "start", "--profile", "no-such-profile-xyz"]),
+        60
+    );
+    let log = env.home().join("logs/wendeblatt.log");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("command=\"scan start\""), "{text}");
+    assert!(
+        text.contains("failed") && text.contains("exit=60"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("no-such-profile-xyz"),
+        "arguments and messages stay out of the log: {text}"
+    );
+    assert_eq!(
+        std::fs::metadata(&log).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // `config path` reports the directory.
+    let (_, v) = env.json(&["config", "path"]);
+    assert_eq!(v["logs"], env.home().join("logs").to_str().unwrap());
+}

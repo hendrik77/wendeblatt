@@ -48,6 +48,36 @@ pub(crate) enum Command {
     Worker(WorkerCommand),
 }
 
+impl Command {
+    /// A short name for the log file: the command (and subcommand) only, never arguments.
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Command::Scanner(c) => match c {
+                ScannerCommand::Discover { .. } => "scanner discover",
+                ScannerCommand::Info { .. } => "scanner info",
+                ScannerCommand::Add { .. } => "scanner add",
+                ScannerCommand::Trust { .. } => "scanner trust",
+            },
+            Command::Profile(_) => "profile",
+            Command::Scan(c) => match c {
+                ScanCommand::Start { .. } => "scan start",
+                ScanCommand::Pass2 { .. } => "scan pass2",
+                ScanCommand::Status(_) => "scan status",
+                ScanCommand::Wait(_) => "scan wait",
+                ScanCommand::Cancel(_) => "scan cancel",
+            },
+            Command::Session(_) => "session",
+            Command::Export(_) => "export",
+            Command::Send(_) => "send",
+            Command::Server(_) => "server",
+            Command::Doctor => "doctor",
+            Command::Config(_) => "config",
+            Command::Worker(WorkerCommand::Start { .. }) => "worker start",
+            Command::Worker(WorkerCommand::Pass2 { .. }) => "worker pass2",
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum ScannerCommand {
     /// List eSCL scanners found via mDNS.

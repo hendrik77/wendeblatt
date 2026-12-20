@@ -101,13 +101,16 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
 
 // ---- AC-5 canary --------------------------------------------------------------------
 
+/// A document title that must never reach a log file (ADR 0011).
+const TITLE_CANARY: &str = "Canary-Title-7f3a9c";
+
 #[test]
 fn ac5_the_token_appears_nowhere_but_the_secret_store() {
     let px = Px::new();
     px.scan();
     let mut outputs = Vec::new();
     for args in [
-        vec!["-vvv", "send", "--title", "Canary"],
+        vec!["-vvv", "send", "--title", TITLE_CANARY],
         vec!["-vvv", "server", "test", "mock"],
         vec!["-vvv", "server", "list"],
         vec!["-vvv", "doctor"],
@@ -134,6 +137,27 @@ fn ac5_the_token_appears_nowhere_but_the_secret_store() {
             !String::from_utf8_lossy(&bytes).contains(TOKEN),
             "token in {}",
             f.display()
+        );
+    }
+    // Log files exist (the check above is not vacuous), are private, and hold neither the
+    // token nor the document title.
+    let log_dir = px.env.home().join("logs");
+    let mut logs = Vec::new();
+    walk(&log_dir, &mut logs);
+    assert!(!logs.is_empty(), "the commands wrote no log file");
+    assert!(
+        logs.iter().any(|f| std::fs::read_to_string(f)
+            .is_ok_and(|t| t.contains("started") && t.contains("command=\"send\""))),
+        "the log records the commands"
+    );
+    for f in &logs {
+        use std::os::unix::fs::PermissionsExt;
+        let text = std::fs::read_to_string(f).unwrap();
+        assert!(!text.contains(TOKEN), "token in {}", f.display());
+        assert!(!text.contains(TITLE_CANARY), "title in {}", f.display());
+        assert_eq!(
+            std::fs::metadata(f).unwrap().permissions().mode() & 0o777,
+            0o600
         );
     }
     // The only copy is in the (test) secret store.

@@ -5,7 +5,7 @@
 //!
 //! Output: with `--json` exactly one JSON object on stdout (`schema_version`,
 //! `ok`, command fields; failures carry `error`), otherwise human text. Logs go to
-//! stderr through `tracing` (`-v`, `-vv`, `-vvv`) and never contain secrets,
+//! a rotated file in the log directory and, with `-v`/`-vv`/`-vvv`, to stderr; they never contain secrets,
 //! document content or titles.
 
 // Human text is assembled with `push_str(&format!(..))` for readability; the
@@ -18,6 +18,7 @@ mod cmd;
 mod error;
 #[cfg(target_os = "macos")]
 mod keychain;
+mod logging;
 mod output;
 mod pass;
 mod paths;
@@ -36,21 +37,6 @@ use crate::app::App;
 use crate::cli::{Cli, Command, ConfigCommand};
 use crate::error::{CliError, CliResult};
 use crate::output::Out;
-
-fn init_tracing(verbose: u8) {
-    let level = match verbose {
-        0 => return,
-        1 => tracing::Level::INFO,
-        2 => tracing::Level::DEBUG,
-        _ => tracing::Level::TRACE,
-    };
-    // Logging is best effort: a second initialisation (tests) is ignored.
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(level)
-        .with_writer(std::io::stderr)
-        .with_target(false)
-        .try_init();
-}
 
 fn dispatch(cli: Cli, out: Out) -> CliResult<()> {
     match cli.command {
@@ -98,11 +84,24 @@ fn main() -> std::process::ExitCode {
             e.exit();
         }
     };
-    init_tracing(cli.verbose);
+    let log_dir = paths::from_env().ok().map(|p| p.logs);
+    logging::init(cli.verbose, log_dir.as_deref());
     let out = Out { json: cli.json };
+    let name = cli.command.name();
+    tracing::info!(command = name, "started");
     match dispatch(cli, out) {
-        Ok(()) => exit(ExitCode::Ok),
+        Ok(()) => {
+            tracing::info!(command = name, "finished");
+            exit(ExitCode::Ok)
+        }
         Err(err) => {
+            // The code only: the message can quote paths or device text.
+            tracing::warn!(
+                command = name,
+                exit = err.code.as_u8(),
+                code = err.code.code_str(),
+                "failed"
+            );
             out.failure(&err);
             exit(err.code)
         }

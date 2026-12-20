@@ -8,6 +8,7 @@ export PAPERLESS_PORT="${PAPERLESS_PORT:-8010}"
 run_one() {
 export PAPERLESS_VERSION="$1"
 compose=(docker compose -p wendeblatt-contract -f scripts/contract/compose.yml)
+# shellcheck disable=SC2329  # invoked by the EXIT trap
 cleanup() { "${compose[@]}" down -v >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 "${compose[@]}" up -d

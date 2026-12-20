@@ -3,10 +3,11 @@
 **Guided two-pass duplex scanning for single-sided ADF scanners on macOS, with
 direct upload to [Paperless-ngx](https://docs.paperless-ngx.com/).**
 
-> **Status:** v0.1 (feature complete, owner review pending). The core library,
-> the eSCL client, a mock scanner and the CLI work end to end **against the mock
-> scanner**: scan two passes, resolve mismatches, export one PDF. Nothing has been
-> tested on a real scanner yet (v0.2). Upload to Paperless-ngx works (tested against the mock and Paperless-ngx 2.20.5). See
+> **Status:** v0.2 (feature complete, waiting for the hardware test, gate G2). The
+> core library, the eSCL client with mDNS discovery and pinned HTTPS, the CLI,
+> Paperless-ngx upload (tested against the mock, Paperless-ngx 2.20.5 and 3.5.1) and
+> the Raycast Script Commands work end to end **against mocks**. Nothing has been
+> tested on a real scanner yet; see the G2 checklist below. See
 > [`PLAN.md`](PLAN.md) for the roadmap and [`CHANGELOG.md`](CHANGELOG.md) for
 > progress.
 
@@ -63,6 +64,70 @@ The token is stored only in the macOS Keychain. `http://` servers need
 `allow_insecure_http = true` in the config entry (not available as a flag). A private
 CA goes in `ca_file`. Requires Paperless-ngx 2.16.0 or newer.
 
+## Install from source on macOS
+
+Apple Silicon, macOS 14 or later. There is no signed release yet (v1.0), so you build it.
+
+```sh
+# 1. Rust toolchain (the repository pins the version in rust-toolchain.toml)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+
+# 2. Build and install to ~/.cargo/bin/wendeblatt
+git clone https://github.com/hendrik77/wendeblatt.git && cd wendeblatt
+cargo install --path apps/wendeblatt-cli --locked
+
+# 3. Sign ad hoc, so macOS can attribute Keychain and network permissions to the binary
+codesign --force --sign - ~/.cargo/bin/wendeblatt
+wendeblatt --version
+```
+
+Run `codesign` again after every reinstall (the Keychain "Always Allow" is tied to the
+signature). Expected prompts:
+
+* **Keychain:** the first token read or write asks to allow `wendeblatt`.
+  Choose "Always Allow".
+* **Local Network:** the first scanner discovery or scan asks the app that started it
+  (Terminal, Raycast) for local network access. If you declined,
+  enable it in System Settings, Privacy & Security, Local Network. The CLI says so
+  when discovery finds nothing (exit 10).
+
+### First-time setup
+
+```sh
+wendeblatt scanner discover                       # lists scanners found by mDNS
+wendeblatt scanner info <name-or-url>             # model, ADF, formats
+wendeblatt scanner add office --uuid <uuid-from-discover>
+# https scanners ask you to confirm the certificate fingerprint (trust on first use)
+
+wendeblatt server add home --url https://paperless.example.ts.net
+bw get password paperless-home | wendeblatt server set-token home --token-stdin
+wendeblatt server test home
+```
+
+Add a duplex profile to `~/Library/Application Support/Wendeblatt/config.toml`
+(`wendeblatt config path` prints the location; all keys are in
+[`docs/examples/config.example.toml`](docs/examples/config.example.toml)):
+
+```toml
+[[profiles]]
+slug = "invoice-duplex"
+display_name = "Invoice duplex 300 dpi grey"
+scanner = "office"
+server = "home"
+mode = "duplex"
+resolution_dpi = 300
+color_mode = "greyscale"
+paper_size = "a4"
+```
+
+Then `wendeblatt doctor` shows what is missing, and
+`wendeblatt scan start --profile invoice-duplex` begins pass 1. The Raycast Script
+Commands in [`integrations/raycast/`](integrations/raycast/README.md) wrap the same
+steps. Logs (command names and exit codes, no document data) go to the directory printed by
+`wendeblatt config path`. The hardware test is described in
+[`docs/guides/g2-test-checklist.md`](docs/guides/g2-test-checklist.md).
+
 ## Documentation
 
 | Document | Content |
@@ -70,7 +135,7 @@ CA goes in `ca_file`. Requires Paperless-ngx 2.16.0 or newer.
 | [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) | Functional and technical specification |
 | [`docs/adr/`](docs/adr/README.md) | Architecture Decision Records (index with status) |
 | [`docs/reviews/`](docs/reviews/) | Concept and code review reports |
-| [`docs/guides/`](docs/guides/) | Owner guides (Apple Developer ID, signing, notarization) |
+| [`docs/guides/`](docs/guides/) | Owner guides (Apple Developer ID, signing, notarization, G2 hardware test checklist) |
 | [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities, supported versions, threat model link |
 | [`PLAN.md`](PLAN.md) | Implementation plan, phases and review gates |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Build, test, lint, commit convention, ADR process |

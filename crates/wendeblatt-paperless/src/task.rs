@@ -31,7 +31,45 @@ pub enum TaskState {
     },
 }
 
-/// Parses the body of `GET /api/tasks/?task_id=...`.
+/// The answer lists a task, but not the one that was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaskMismatch;
+
+/// Parses the body of `GET /api/tasks/?task_id=<task_id>` and makes sure the state
+/// belongs to **that** task. An entry whose `task_id` equals the requested one is used;
+/// a non-empty list without such an entry is a [`TaskMismatch`] (a proxy or server that
+/// ignores the filter must never make an unrelated `SUCCESS` purge a session).
+///
+/// # Errors
+/// [`TaskMismatch`] as described.
+pub fn parse_task_response_for(body: &Value, task_id: &str) -> Result<TaskState, TaskMismatch> {
+    let list = task_list(body);
+    if list.is_empty() {
+        return Ok(TaskState::Pending);
+    }
+    list.iter()
+        .find(|t| {
+            t.get("task_id")
+                .and_then(Value::as_str)
+                .is_some_and(|got| got.eq_ignore_ascii_case(task_id))
+        })
+        .map(task_state)
+        .ok_or(TaskMismatch)
+}
+
+fn task_list(body: &Value) -> &[Value] {
+    match body {
+        Value::Array(a) => a.as_slice(),
+        Value::Object(o) => o
+            .get("results")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+        _ => &[],
+    }
+}
+
+/// Parses the body of `GET /api/tasks/?task_id=...` without checking the task ID
+/// (first entry). Prefer [`parse_task_response_for`].
 pub fn parse_task_response(body: &Value) -> TaskState {
     let list = match body {
         Value::Array(a) => a.as_slice(),
@@ -41,9 +79,10 @@ pub fn parse_task_response(body: &Value) -> TaskState {
             .map_or(&[][..], Vec::as_slice),
         _ => &[],
     };
-    let Some(task) = list.first() else {
-        return TaskState::Pending;
-    };
+    list.first().map_or(TaskState::Pending, task_state)
+}
+
+fn task_state(task: &Value) -> TaskState {
     let status = task.get("status").and_then(Value::as_str).unwrap_or("");
     let result = task.get("result").and_then(Value::as_str).unwrap_or("");
     match status.to_ascii_uppercase().as_str() {
@@ -114,6 +153,28 @@ mod tests {
             TaskState::Pending
         );
         assert_eq!(parse_task_response(&json!("x")), TaskState::Pending);
+    }
+
+    #[test]
+    fn a_task_for_another_id_is_a_mismatch() {
+        let id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let other =
+            json!([{"task_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "status": "SUCCESS"}]);
+        assert_eq!(parse_task_response_for(&other, id), Err(TaskMismatch));
+        let none = json!([{"status": "SUCCESS"}]);
+        assert_eq!(parse_task_response_for(&none, id), Err(TaskMismatch));
+        assert_eq!(
+            parse_task_response_for(&json!([]), id),
+            Ok(TaskState::Pending)
+        );
+        let right = json!([{"task_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "status": "STARTED"},
+            {"task_id": id.to_uppercase(), "status": "SUCCESS", "related_document": 3}]);
+        assert_eq!(
+            parse_task_response_for(&right, id),
+            Ok(TaskState::Success {
+                document_id: Some(3)
+            })
+        );
     }
 
     #[test]

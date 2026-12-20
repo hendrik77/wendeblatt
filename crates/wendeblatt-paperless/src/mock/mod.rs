@@ -73,6 +73,11 @@ pub enum TaskBehavior {
     Pending,
     /// The task list is empty (the server does not know the task yet).
     Unknown,
+    /// A `SUCCESS` for a different task (a server or proxy that ignores the filter).
+    OtherTask {
+        /// The document of that other task.
+        document_id: u64,
+    },
 }
 
 /// The taxonomy the mock serves.
@@ -605,6 +610,11 @@ fn task(script: &Script, shared: &Shared, query: &str, headers: &[(&str, String)
         }
         TaskBehavior::Pending => entry("STARTED", None, None),
         TaskBehavior::Unknown => json!([]),
+        TaskBehavior::OtherTask { document_id } => {
+            let mut v = success(*document_id);
+            v[0]["task_id"] = json!("ffffffff-ffff-4fff-8fff-ffffffffffff");
+            v
+        }
     };
     http_response(200, headers, &body.to_string())
 }

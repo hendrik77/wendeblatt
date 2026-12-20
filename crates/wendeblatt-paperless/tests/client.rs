@@ -333,6 +333,18 @@ fn a_slow_task_is_polled_with_backoff_until_it_succeeds() {
 }
 
 #[test]
+fn a_task_answer_for_another_task_id_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut script = Script::new(TOKEN);
+    script.task = TaskBehavior::OtherTask { document_id: 5 };
+    let mock = MockPaperless::start(script);
+    let c = client(&mock);
+    let id = c.upload(&pdf(&dir), &meta()).unwrap();
+    let e = c.wait_for_task(&id, &poll()).unwrap_err();
+    assert_eq!(e.exit_code().as_u8(), 34, "{e:?}");
+}
+
+#[test]
 fn polling_is_bounded_and_ends_with_the_timeout_error() {
     for behaviour in [TaskBehavior::Pending, TaskBehavior::Unknown] {
         let dir = tempfile::tempdir().unwrap();
@@ -598,17 +610,18 @@ fn the_taxonomy_is_fetched_page_by_page_and_names_resolve() {
 }
 
 #[test]
-fn a_pagination_link_to_another_origin_is_refused() {
+fn a_pagination_link_with_another_host_and_port_is_followed_on_our_origin() {
+    // CRW-01: a proxy that rewrites Host makes Django emit a link with another host and
+    // port. Only path and query count; the request goes to the configured origin.
     let elsewhere = MockPaperless::start(taxonomy_script());
     let mut script = taxonomy_script();
     script.taxonomy.next_origin = Some(elsewhere.url());
     let mock = MockPaperless::start(script);
-    let e = client(&mock)
+    let tax = client(&mock)
         .fetch_taxonomy("home", OffsetDateTime::now_utc())
-        .unwrap_err();
-    assert!(matches!(e, PaperlessError::ForeignLink), "{e:?}");
-    assert_eq!(e.exit_code().as_u8(), 31);
-    assert!(elsewhere.requests().is_empty());
+        .unwrap();
+    assert_eq!(tax.correspondents.len(), 5);
+    assert!(elsewhere.requests().is_empty(), "nothing is sent elsewhere");
 }
 
 #[test]

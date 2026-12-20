@@ -55,10 +55,10 @@ pub enum PaperlessError {
         /// Origin (scheme, host, port) the redirect pointed to, if it could be read.
         to: Option<String>,
     },
-    /// A pagination link points to another host or port (exit 31).
+    /// A pagination link is not an API link (exit 31).
     #[error(
-        "the server's pagination link points to another origin; it was not followed \
-         because the token would leave the server you configured"
+        "the server's pagination link is not an API link; it was not followed \
+         (only the path of a link is ever requested, on the server you configured)"
     )]
     ForeignLink,
     /// HTTP 401 (exit 32).

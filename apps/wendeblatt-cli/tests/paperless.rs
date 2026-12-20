@@ -457,6 +457,25 @@ fn ac20_a_failed_task_is_exit_35_and_the_session_returns_to_merged() {
 }
 
 #[test]
+fn crw04_a_success_for_another_task_is_exit_34_and_nothing_is_purged() {
+    let mut script = PScript::new(TOKEN);
+    script.task = TaskBehavior::OtherTask { document_id: 99 };
+    let px = Px::with(script);
+    px.scan();
+    let (code, v) = px.json(&["send"]);
+    assert_eq!(code, 34, "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("different task"),
+        "{v}"
+    );
+    assert!(!px.no_session(), "the session must not be purged");
+    assert_eq!(px.state(), "uploaded");
+}
+
+#[test]
 fn ac20_a_duplicate_is_exit_36() {
     let mut script = PScript::new(TOKEN);
     script.task = TaskBehavior::Duplicate { of: 17 };

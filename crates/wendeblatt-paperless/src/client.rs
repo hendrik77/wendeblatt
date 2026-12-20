@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 use crate::baseurl::BaseUrl;
 use crate::error::{PaperlessError, RedirectKind, Result};
 use crate::multipart::Multipart;
-use crate::task::{TaskState, parse_task_response};
+use crate::task::{TaskState, parse_task_response_for};
 use crate::taxonomy::{Item, Kind, Taxonomy};
 
 /// The pinned REST API version (spec 8, ADR 0010): supported by Paperless-ngx 2.16
@@ -425,7 +425,13 @@ impl PaperlessClient {
         let reply = self.get(&format!("tasks/?task_id={task_id}"))?;
         let json: Value = serde_json::from_slice(&reply.body)
             .map_err(|_| PaperlessError::Rejected("the task answer is not valid JSON".into()))?;
-        Ok(parse_task_response(&json))
+        parse_task_response_for(&json, task_id).map_err(|_| {
+            PaperlessError::Rejected(
+                "the server answered with a different task than the one asked for; \
+                 nothing was removed locally"
+                    .into(),
+            )
+        })
     }
 
     /// Asks which other documents share the content of `document_id`.
@@ -526,32 +532,14 @@ impl PaperlessClient {
         ))
     }
 
-    /// Turns a `next` link into an API path on **our** origin: the host and port must
-    /// match the configured server (the scheme may differ, because a reverse proxy
-    /// often reports `http`); we then request the path ourselves over our own
-    /// connection settings, so a link can never move the token to another place.
+    /// Turns a `next` link into an API path on **our** origin. Only path and query are
+    /// used; scheme, host and port of the link are ignored, because Django builds the
+    /// link from the request `Host` header and a reverse proxy often drops the port or
+    /// reports `http`. We request the path ourselves over our own connection settings, so
+    /// a link can never move the token to another place.
     fn same_origin_path(&self, next: &str) -> Result<String> {
         let foreign = || PaperlessError::ForeignLink;
         let parsed = ureq::http::Uri::try_from(next).map_err(|_| foreign())?;
-        if let Some(host) = parsed.host() {
-            let their_default = if parsed.scheme_str() == Some("https") {
-                443
-            } else {
-                80
-            };
-            let port = parsed.port_u16().unwrap_or(their_default);
-            let ours = self
-                .base
-                .port()
-                .unwrap_or(if self.base.is_https() { 443 } else { 80 });
-            if !host
-                .trim_matches(['[', ']'])
-                .eq_ignore_ascii_case(self.base.host())
-                || port != ours
-            {
-                return Err(foreign());
-            }
-        }
         let path_and_query = parsed
             .path_and_query()
             .map(ureq::http::uri::PathAndQuery::as_str)

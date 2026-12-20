@@ -40,5 +40,5 @@ pub use store::{
     KEYCHAIN_SERVICE, MemoryStore, SecretError, SecretStore, UnavailableStore, account_for,
     test_store_from_env,
 };
-pub use task::{TaskState, parse_task_response};
+pub use task::{TaskMismatch, TaskState, parse_task_response, parse_task_response_for};
 pub use taxonomy::{Item, Kind, Taxonomy, TaxonomyCache};

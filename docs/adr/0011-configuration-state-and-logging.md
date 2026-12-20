@@ -161,3 +161,13 @@ range shown in the example, defaults otherwise): `max_xml_bytes` (1048576),
 * **Profile keys:** `bw_threshold` (1 to 255, default 128) and the honoured `paper_size`.
 * **Scanner entries:** `cert_sha256` is written by `scanner add` and `scanner trust`
   (comments and layout of the config file are preserved).
+
+## Implementation notes (v0.2 code review, 2026-12-20)
+* **Rotation (CRW-09):** rotating takes an exclusive advisory lock (`std::fs::File::lock`)
+  on `wendeblatt.log.lock` in the log directory and re-checks the size under the lock, so
+  the CLI and a detached worker rotate once. The log and lock files are opened with
+  `O_NOFOLLOW`. The size limit stays soft: writers that checked at the same moment may
+  each add one line.
+* **Upload file name (CRW-10):** `scan-YYYYMMDD-HHMMSS.pdf` uses local time (the `time`
+  crate with `local-offset`; UTC if the offset is indeterminate). Paperless uses it as
+  the title when none is given.

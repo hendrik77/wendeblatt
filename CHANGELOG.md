@@ -34,6 +34,28 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   workflow `contract.yml`; passed on Paperless-ngx 2.20.5.
 - `wendeblatt-core`: format-preserving config edits (`toml_edit`).
 
+### Fixed
+- Code review of v0.2 (CRW-01 to CRW-17, `docs/reviews/2026-12-20-code-review-v0.2.md`):
+  - Taxonomy pagination no longer fails behind a reverse proxy that rewrites `Host`;
+    a task answer for another task ID is exit 34 and never purges a session; HTTP 400
+    after a name resolved from the cache refreshes the cache once and retries; an
+    exact-case name wins over a case-insensitive one.
+  - `server test` works for accounts without UI permissions (falls back to
+    `/api/profile/`); `https://::1/` and other colon hosts that are not bracketed IPv6
+    are refused.
+  - mDNS answers with loopback, public, broadcast or multicast addresses or port 0 are
+    dropped; a failing https probe of a discovered scanner prints the `--prefer-http`
+    command.
+  - Token buffers are wiped; a token typed as an argument is not echoed by the usage
+    error; the Keychain item has a label; upload file names use local time; log
+    rotation is locked across processes and files open with `O_NOFOLLOW`.
+  - CI lints the macOS-only code (clippy on the macOS target) and greps the release
+    binary for every `WENDEBLATT_TEST_` hook; new tests cover a stolen certificate (bad
+    handshake signature), RSA certificates and TLS 1.2.
+  - README: Xcode command line tools, toolchain wording, `--prefer-http`, Keychain
+    prompts; spec 1.9 aligns the `scanner info` names with the code; the G2 checklist
+    has the five new items.
+
 ### Changed
 - Paperless API version pinned to 9 (was 5, which Paperless-ngx 3.x rejects); minimum
   server 2.16.0 (spec 1.7, ADR 0010, DR-17 closed).

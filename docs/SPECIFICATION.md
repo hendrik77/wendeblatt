@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.8 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
+**Version:** 1.9 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, Apple Silicon only (owner decision 2026-12-19)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -399,7 +399,14 @@ Decisions: [ADR 0008](adr/0008-scanner-protocol-scope-and-escl-semantics.md)
 ### 7.1 Discovery and transport
 * mDNS service types `_uscan._tcp` (HTTP) and `_uscans._tcp` (HTTPS); the TXT
   record gives the root path (`rs`, commonly `eSCL`) and, where present, a
-  device UUID. Prefer `_uscans` when the device offers both.
+  device UUID. Prefer `_uscans` when the device offers both; if the TLS probe of
+  `scanner add --uuid` fails and the device also offers `_uscan`, the error names
+  `--prefer-http` as the way to add the http endpoint (never a silent downgrade).
+* mDNS answers are untrusted input (CRW-13). An announced address is used only if it
+  is IPv4 private (RFC 1918), link-local `169.254/16` or CGNAT `100.64/10`, or IPv6
+  unique-local `fc00::/7` or global unicast `2000::/3`; loopback, unspecified,
+  broadcast, multicast, public IPv4, IPv4-mapped IPv6 and port 0 are dropped, and a
+  refused address is never replaced by the announced host name.
 * Manual URL (`scanner` entry in a profile or `--scanner`) bypasses mDNS. The
   scanner is pinned in the profile by device UUID where the device reports one,
   otherwise by URL.
@@ -460,7 +467,9 @@ secrets), CR-13.
   `possible_duplicate_of: [ids]` to the JSON (empty list if none) and a warning line
   "Paperless reports this document may be a duplicate of #N" to the human output; the
   exit code stays 0.
-* **Connection test:** `GET /api/ui_settings/` (readable by every account).
+* **Connection test:** `GET /api/ui_settings/` (user name, versions; needs the "view UI
+  settings" permission in 2.20 and 3.5). On HTTP 403 the test falls back to
+  `GET /api/profile/` (any logged-in account), which shows no user name.
 * **Wait:** `send --wait-timeout <secs>` (1 to 3600, default 120; conflicts with
   `--no-wait`) bounds the polling; on timeout the session stays `uploaded` (exit 37).
 * **Upload:** `POST /api/documents/post_document/`, `multipart/form-data`, fields
@@ -468,7 +477,9 @@ secrets), CR-13.
   `storage_path`, `tags` (repeated), `archive_serial_number`, `custom_fields`.
   The body is streamed from disk. The response body is the task UUID.
 * **Task polling:** `GET /api/tasks/?task_id=<uuid>` returns a list; the entry's
-  `status` ends as `SUCCESS` (with the created document ID) or `FAILURE`.
+  `status` ends as `SUCCESS` (with the created document ID) or `FAILURE`. The entry's
+  `task_id` must equal the requested one; any other answer is exit 34 and nothing is
+  purged.
   Polling uses exponential backoff and a bounded timeout (default 120 s,
   configurable); on timeout the session stays `uploaded` and the CLI exits with
   code 37. `--no-wait` skips polling.
@@ -478,8 +489,12 @@ secrets), CR-13.
   separately (36); DNS, connect and timeout errors (30); TLS or transport-policy
   errors (31).
 * **Taxonomy:** correspondents, document types and tags are fetched page by page
-  (follow `next`, which must be same-origin) and cached as non-document metadata
-  (section 10.5).
+  (follow `next`: only its path and query are used, requested on the configured
+  server, because Django builds the link from the `Host` header that a reverse proxy
+  may rewrite; a link without an `/api/` path is refused with exit 31) and cached as
+  non-document metadata (section 10.5). Names match exactly (case-sensitive) first,
+  then ignoring case. If an upload that used cached IDs is answered with HTTP 400, the
+  cache is refreshed once and the upload retried when the IDs changed.
 * **Contract test:** CI runs the client against the official Paperless-ngx Docker
   image in addition to the mock server (ADR 0013).
 
@@ -520,7 +535,9 @@ wendeblatt [--json] [-v|--verbose] [--version] [--help]
 
 Rules:
 * Tokens are read only from a no-echo TTY prompt or from stdin (`server add`,
-  `server set-token` with `--token-stdin`). Never from arguments or environment.
+  `server set-token` with `--token-stdin`). Never from arguments or environment. A
+  usage error of `server set-token` or `server add` never quotes the offending
+  argument, because it could be a mistyped token.
 * **There is no flag to allow plain `http://`.** The opt-in is the per-server key
   `allow_insecure_http = true` in `config.toml`, edited by hand (ADR 0010).
   `server add` with an `http://` URL refuses with exit code 31 and prints this
@@ -693,7 +710,7 @@ Consequences:
 | Sessions | `~/Library/Caches/io.github.hendrik77.wendeblatt/sessions/<id>/` | `$XDG_CACHE_HOME/io.github.hendrik77.wendeblatt/sessions/<id>/` |
 | Taxonomy cache | `~/Library/Caches/io.github.hendrik77.wendeblatt/taxonomy/` | same, under `$XDG_CACHE_HOME` |
 | Logs | `~/Library/Logs/Wendeblatt/` (rotated) | `$XDG_STATE_HOME/wendeblatt/logs/` |
-| Keychain service | `io.github.hendrik77.wendeblatt` | not applicable (in-memory store) |
+| Keychain service | `io.github.hendrik77.wendeblatt`, item label "Wendeblatt - Paperless <server>" | not applicable (in-memory store) |
 
 `config.toml` is TOML with a top-level `schema_version`. `-v` sends logs to stderr
 (`-v` info, `-vv` debug, `-vvv` trace). Unknown future `schema_version` values are
@@ -802,7 +819,7 @@ mock servers of ADR 0013; hardware runs use the real scanner.
 | **AC-18** | FR-2 | `reverse` off; `rotate_back_180` on | Order $[F_1,B_1,\dots]$; `/Rotate 180` on back pages; embedded JPEG streams byte-identical to the scanner output |
 | **AC-19** | FR-1 | Mock eSCL faults: `404` after jam; `410` end; `503` at job creation; jam in pass 1 | `404`/`410` plus jam state is an error (exit 12) with pages kept; `503` gives exit 13; a clean end requires `Completed` and `ScannerAdfEmpty` |
 | **AC-20** | FR-5 | Mock Paperless: task `FAILURE`, duplicate, 403, 413, slow task, task timeout | Distinct exit codes 35, 36, 33, 34, 37; session kept; polling bounded |
-| **AC-21** | 10.2 | Server with a CA trusted by the system; per-server PEM; cross-origin or https→http redirect | System-trusted CA works without PEM; PEM trusts only its server; redirects not followed (exit 31) |
+| **AC-21** | 10.2 | Server with a CA trusted by the system; per-server PEM; cross-origin or https→http redirect | System-trusted CA works without PEM (automated on Linux through `SSL_CERT_FILE`, on macOS by the G2 checklist); PEM trusts only its server; redirects not followed (exit 31) |
 | **AC-22** | 6 | Kill the worker mid-pass; leave a session older than the TTL | Stale lock detected, pass marked `interrupted`; expired session purged at next command |
 | **AC-23** | 6 | Two sessions active (a leftover `open` session plus a new `scan start`); `pass2` without `--session`; second `scan start` while a pass runs on the same scanner | Exit 51 with candidates; exit 13; no session state corrupted |
 | **AC-24** | 10.8 | 100-page 300 dpi job (mock) | PDF built and uploaded within the memory budget of 10.8 |
@@ -889,6 +906,7 @@ context: 10.3, ADR 0014.
 | 1.6 | 2026-12-19 | Code review fixes (CRV-01 to CRV-12): P6 restores the previous state and old pages are discarded only when the first new page is stored; lock order (session before scanner); `scan cancel` uses a cancel request file instead of signalling a PID; `export` writes `0600` and needs `--force` to overwrite; existing store directories are verified, not chmod'ed; default `max_pixels` 64 Mpx (ceiling 150 Mpx) with reduced-scale decoding; detached zero-page sessions are kept. |
 | 1.7 | 2026-12-19 | v0.2 part A (Paperless, secrets): API version 9, minimum Paperless-ngx 2.16.0 (DR-17 closed); `send --wait-timeout`; `--send` rules (simplex `scan start` or `scan pass2`, not with `--detach`; server and token checked before scanning); `session check` polls once; `doctor`; code 34 wording; JSON shapes A.10. |
 | 1.8 | 2026-12-20 | v0.2 part B (scanner side, launchers): mDNS discovery, `scanner discover|info|add|trust`, https scanners with SHA-256 certificate pinning (exit 31), client-side B/W threshold, honoured `paper_size`, manifest version 2, rotated log files, Raycast Script Commands (binary probe adds `~/.cargo/bin`), Paperless 3.x duplicate warning (`possible_duplicate_of`), contract test on 2.20.5 and 3.5.1; A.11. |
+| 1.9 | 2026-12-20 | Code review v0.2 (CRW-01 to CRW-17): pagination follows path and query only; task ID must match; HTTP 400 refreshes the taxonomy cache once; exact-case names win; connection test falls back to `/api/profile/`; mDNS address policy and `--prefer-http` hint; token never echoed in usage errors; Keychain label; local-time upload file names; log rotation under a lock; A.11 names aligned with the code (`ScannerCapabilities.xml`, `mdns-fallback-to-stored-url`). |
 
 ---
 
@@ -1161,8 +1179,8 @@ All objects carry `schema_version` and `ok` like A.8.
   passes `--accept-fingerprint <sha256>`.
 * `scanner discover`: `{timeout_secs, scanners: [{name, key, uuid, url, transport, http_url, https_url, model, feeder, document_formats, color_spaces}]}`;
   nothing found is exit 10 with a Local Network hint.
-* `scanner info`: `{scanner: {url, transport, key, discovery: "manual"|"mdns"|"mdns-fallback", uuid, model, feeder, adf_state, resolutions_dpi, color_modes, document_formats, max_region}}`.
-  `--raw <dir>` writes `capabilities.xml` and `status.xml` with serial numbers, UUIDs,
+* `scanner info`: `{scanner: {url, transport, key, discovery: "manual"|"mdns"|"mdns-fallback-to-stored-url", uuid, model, feeder, adf_state, resolutions_dpi, color_modes, document_formats, max_region}}`.
+  `--raw <dir>` writes `ScannerCapabilities.xml` and `ScannerStatus.xml` with serial numbers, UUIDs,
   URIs, addresses and comments removed (`sanitize_trace`); a document that cannot be
   sanitised is not written.
 * `scanner add` and `scanner trust`: `{scanner: {name, url, transport, uuid, cert_sha256, pinned, model}}` (`trust` adds `changed`).

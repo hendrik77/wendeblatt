@@ -61,15 +61,23 @@ wendeblatt doctor                                  # what is wrong, with hints
 ```
 
 The token is stored only in the macOS Keychain. `http://` servers need
-`allow_insecure_http = true` in the config entry (not available as a flag). A private
-CA goes in `ca_file`. Requires Paperless-ngx 2.16.0 or newer.
+`allow_insecure_http = true` in the config entry (not available as a flag). A server
+whose certificate a public CA vouches for (for example a Let's Encrypt certificate from
+`tailscale cert`) needs nothing more; a private CA goes in `ca_file` and then replaces
+the system trust for that server. Requires Paperless-ngx 2.16.0 or newer.
+`server test` reads `/api/ui_settings/` and falls back to `/api/profile/` for accounts
+without UI permissions (no user name is shown then).
 
 ## Install from source on macOS
 
 Apple Silicon, macOS 14 or later. There is no signed release yet (v1.0), so you build it.
 
 ```sh
-# 1. Rust toolchain (the repository pins the version in rust-toolchain.toml)
+# 0. Apple's command line tools (git, and the C compiler and linker that cargo needs)
+xcode-select --install          # skip if `git --version` already works
+
+# 1. Rust toolchain (rust-toolchain.toml selects the current stable release and adds
+#    rustfmt, clippy and the macOS target; the minimum supported version is 1.89)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"
 
@@ -86,7 +94,11 @@ Run `codesign` again after every reinstall (the Keychain "Always Allow" is tied 
 signature). Expected prompts:
 
 * **Keychain:** the first token read or write asks to allow `wendeblatt`.
-  Choose "Always Allow".
+  Choose "Always Allow": with a plain "Allow" every command that reads the token asks
+  again (`scan start --send` reads it twice, once before scanning and once for the
+  upload), and a reinstall with a new signature asks again as well. The item is called
+  "Wendeblatt - Paperless <server>" in Keychain Access (service
+  `io.github.hendrik77.wendeblatt`).
 * **Local Network:** the first scanner discovery or scan asks the app that started it
   (Terminal, Raycast) for local network access. If you declined,
   enable it in System Settings, Privacy & Security, Local Network. The CLI says so
@@ -98,7 +110,10 @@ signature). Expected prompts:
 wendeblatt scanner discover                       # lists scanners found by mDNS
 wendeblatt scanner info <name-or-url>             # model, ADF, formats
 wendeblatt scanner add office --uuid <uuid-from-discover>
-# https scanners ask you to confirm the certificate fingerprint (trust on first use)
+# https scanners ask you to confirm the certificate fingerprint (trust on first use).
+# If the https handshake with an older scanner fails (exit 31) and the scanner also
+# offers plain http on your local network, add it over http instead:
+wendeblatt scanner add office --uuid <uuid-from-discover> --prefer-http
 
 wendeblatt server add home --url https://paperless.example.ts.net
 bw get password paperless-home | wendeblatt server set-token home --token-stdin
@@ -142,11 +157,14 @@ steps. Logs (command names and exit codes, no document data) go to the directory
 | [`docs/examples/config.example.toml`](docs/examples/config.example.toml) | Commented example configuration |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
 
-## Requirements (planned)
+## Requirements
 
-- macOS 14 or later on Apple Silicon (Intel Macs are not supported)
+- macOS 14 or later on Apple Silicon (Intel Macs are not supported); building from
+  source needs the Xcode command line tools and Rust (see "Install from source on
+  macOS")
 - A scanner with eSCL/AirScan support and an ADF
-- A Paperless-ngx 2.x instance (for upload; local PDF export works without it)
+- Paperless-ngx 2.16.0 or newer (tested with 2.20.5 and 3.5.1) for upload; local PDF
+  export works without it
 
 ## Building
 

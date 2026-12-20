@@ -23,13 +23,14 @@ cargo test --workspace
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check --workspace --target aarch64-apple-darwin   # macOS-only code, no linking
+cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings  # lints it too
 cargo deny check                                        # cargo install --locked cargo-deny
 cargo audit                                             # cargo install --locked cargo-audit
 cargo +1.89 check --workspace --all-targets             # MSRV
 ```
 
 CI runs the same commands on Linux (format, clippy, tests, `cargo deny`, `cargo
-audit`, MSRV) and builds and tests on macOS. All must pass before a merge.
+audit`, MSRV, clippy for the macOS target) and builds, lints and tests on macOS. All must pass before a merge.
 
 Workspace layout:
 
@@ -74,7 +75,7 @@ checks that. Never add a token-from-environment path.
 The contract test against a real Paperless-ngx needs Docker:
 `scripts/contract-test.sh [version]`.
 
-On Linux, `cargo check --target aarch64-apple-darwin` needs
+On Linux, `cargo check` and `cargo clippy` with `--target aarch64-apple-darwin` need
 `CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true` because `ring` compiles C
 (it only type-checks; do not put this in `.cargo/config.toml`, it would break native
 macOS builds).

@@ -1,7 +1,7 @@
 # Wendeblatt – Implementation Plan
 
 **Status:** Binding – gate G1 passed on 2026-12-19 (all recommendations accepted)
-**Last updated:** 2026-12-20 (v0.1 complete; v0.2 parts A and B done: Paperless client, secrets, mDNS, https scanners, B/W, paper size, logs, Script Commands; waiting for the hardware test, gate G2)
+**Last updated:** 2026-12-20 (v0.1 complete; v0.2 parts A and B done and independently code-reviewed, all findings resolved (CRW-01 to CRW-17); G2 ready: waiting for the owner's hardware test)
 
 This plan turns [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) into releases.
 Its phase order follows the recommendations of the
@@ -98,7 +98,7 @@ Paperless and Keychain scope. Implementation notes:
 
 ### v0.2 – Real scanner, Paperless, Keychain, Script Commands → **first running software (G2)**
 
-**Status: implemented (2026-12-20), waiting for the owner hardware test.** Checklist: [`docs/guides/g2-test-checklist.md`](docs/guides/g2-test-checklist.md). Contract test passed on Paperless-ngx 2.20.5 and 3.5.1.
+**Status: implemented and code-reviewed (2026-12-20, findings CRW-01 to CRW-17 resolved), G2 ready: waiting for the owner hardware test.** Checklist: [`docs/guides/g2-test-checklist.md`](docs/guides/g2-test-checklist.md). Contract test passed on Paperless-ngx 2.20.5 and 3.5.1.
 
 - eSCL against the real device; mDNS discovery; capability-driven parameters.
 - `wendeblatt-paperless`: upload, task polling, taxonomy fetch, error mapping,

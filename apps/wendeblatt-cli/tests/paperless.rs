@@ -903,6 +903,48 @@ fn ac21_an_unknown_ca_is_exit_31_and_a_ca_file_makes_it_work() {
 }
 
 #[test]
+fn crw03_a_system_trusted_ca_works_without_a_pem_and_a_ca_file_replaces_it() {
+    // The platform verifier reads the system trust store; on Linux that is where
+    // SSL_CERT_FILE points (on macOS it is the Keychain, covered by the G2 checklist).
+    let pki = TestPki::new();
+    let (paperless, env, secrets) = tls_setup(&pki);
+    let system_ca = env.dir.path().join("ca.pem");
+    let run = |args: &[&str]| {
+        let out = env
+            .command()
+            .env("WENDEBLATT_TEST_SECRET_DIR", &secrets)
+            .env("SSL_CERT_FILE", &system_ca)
+            .arg("--json")
+            .args(args)
+            .write_stdin(format!("{TOKEN}\n"))
+            .output()
+            .unwrap();
+        (out.status.code().unwrap_or(-1), common::parse_json(&out))
+    };
+    assert_eq!(run(&["server", "set-token", "mock", "--token-stdin"]).0, 0);
+    let (code, v) = run(&["server", "test", "mock"]);
+    assert_eq!(code, 0, "system trust without a ca_file: {v}");
+    assert!(!paperless.requests().is_empty());
+    // A ca_file with another CA replaces the system trust for this server.
+    let other = env.dir.path().join("other-ca.pem");
+    std::fs::write(&other, TestPki::new().ca_pem()).unwrap();
+    let text = std::fs::read_to_string(env.config_path()).unwrap();
+    std::fs::write(
+        env.config_path(),
+        text.replace(
+            "[[servers]]\nname = \"mock\"\n",
+            &format!(
+                "[[servers]]\nname = \"mock\"\nca_file = \"{}\"\n",
+                other.display()
+            ),
+        ),
+    )
+    .unwrap();
+    let (code, v) = run(&["server", "test", "mock"]);
+    assert_eq!(code, 31, "a ca_file replaces the system trust: {v}");
+}
+
+#[test]
 fn ac21_server_add_with_ca_file_validates_and_stores_it() {
     let pki = TestPki::new();
     let paperless = MockPaperless::start_tls(PScript::new(TOKEN), &pki.server_identity());

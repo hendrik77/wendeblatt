@@ -170,3 +170,22 @@ These replace the v0.1 notes on transport, B/W and `paper_size`.
   is centred correctly on the ET-3750 ADF is a G2 item.
 * **Trace recording:** `scanner info --raw <dir>` writes sanitised capabilities and
   status XML for Phase 0.
+
+## Implementation notes (v0.2 code review, 2026-12-20)
+* **mDNS answers are untrusted (CRW-13).** An announced address is accepted only if it
+  is IPv4 private (RFC 1918), link-local `169.254/16` (printers without DHCP) or CGNAT
+  `100.64/10` (a scanner on a tailnet), or IPv6 unique-local `fc00::/7` or global
+  unicast `2000::/3` (a LAN device with a router-assigned address; this cannot be told
+  apart from a public one, the pin and the UUID are the protection there). Loopback,
+  unspecified, broadcast, multicast, public IPv4, IPv4-mapped IPv6, documentation
+  ranges and port 0 are dropped. If addresses were announced but none passes, the
+  announcement is ignored; the announced host name (accepted only as a `.local` name and
+  only when no address was announced) is never a way around the filter.
+* **https first, http discoverable (CRW-02).** `scanner add --uuid` still prefers
+  `_uscans` (decision 6 and ADR 0014). If the TLS probe fails and the device also
+  announced `_uscan`, the error prints the exact command with `--prefer-http`; the
+  generic exit-31 hint of a stored scanner names it too. There is no automatic downgrade.
+* **TLS tests (CRW-14).** The mock TLS front can present a certificate with another
+  key (the handshake fails with `BadSignature`), use an RSA 2048 test key (committed as
+  `test_rsa_2048_pkcs8.der`, a throw-away key that protects nothing) and offer TLS 1.2
+  or 1.3 only.

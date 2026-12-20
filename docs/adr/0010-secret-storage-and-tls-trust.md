@@ -132,3 +132,25 @@ Exit code stays 0.
 * Cross-checking macOS on Linux: `ring` compiles C, so use
   `CC_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true cargo check --workspace --target aarch64-apple-darwin`
   (only type-checks; native macOS CI builds normally).
+
+## Implementation notes (v0.2 code review, 2026-12-20)
+* **Pagination links (CRW-01):** only the path and query of `next` are used and they
+  are requested on the configured server over its own connection settings; scheme, host
+  and port of the link are ignored (Django builds them from the request `Host` header,
+  which a reverse proxy may rewrite). A link without `/api/` is refused (exit 31). The
+  token cannot move because the client never connects to the link's host.
+* **Task identity (CRW-04):** the polled task entry must carry the requested `task_id`;
+  otherwise exit 34 and the session is kept (`uploaded`), nothing is purged.
+* **Connection test (CRW-12):** `/api/ui_settings/` needs `documents.view_uisettings`
+  for non-superusers (2.20.5 and 3.5.1). On 403 the test falls back to `/api/profile/`
+  (`IsAuthenticated` only, checked in both sources); that body contains the account's
+  own token (`auth_token`), so it is parsed only to check that it is JSON and dropped.
+  The tag and statistics endpoints were rejected: tags need `view_tag`, and statistics
+  reads every document's content.
+* **Token hygiene (CRW-07, CRW-08):** the stdin buffer is allocated once at full size
+  and wiped on drop; the prompt line is wiped; usage errors of `server set-token` and
+  `server add` never quote argument values.
+* **System trust (CRW-03):** the Linux test sets `SSL_CERT_FILE`, which the platform
+  verifier reads there; the macOS Keychain trust store is a G2 checklist item.
+* **Keychain label (CRW-17):** items are labelled "Wendeblatt - Paperless <server>". An
+  item written without a label (an older build) is replaced on the next `set-token`.

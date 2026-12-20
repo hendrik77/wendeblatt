@@ -42,6 +42,20 @@ traces (they are sanitised by `--raw`; look through them anyway before sharing).
 - [ ] `wendeblatt server add <name> --url https://<paperless-host>`, token via
       `bw get password ... | wendeblatt server set-token <name> --token-stdin`.
 - [ ] `wendeblatt server test <name>` reports version and user.
+- [ ] **System trust (macOS verifier):** the server entry has **no** `ca_file` and uses
+      the MagicDNS URL with the public certificate; `server test` succeeds. Then set
+      `ca_file` to some unrelated PEM: `server test` must fail with exit 31 (a
+      `ca_file` replaces the system trust for that server). Remove it again. (The
+      Linux CI covers the same logic with `SSL_CERT_FILE`; only the real Keychain
+      trust store is new here.)
+- [ ] **More than 100 entries:** if the server has more than 100 tags, correspondents or
+      document types, send with one of them **by name**
+      (`send --tag "<name>"`); it must resolve (pagination behind the reverse proxy).
+      A deleted-and-recreated tag name must work on the next send (cache refresh).
+- [ ] **Second user:** with the second user's own account and token on their Mac (or
+      macOS user), `server test` and a `send` work, and the document is owned by that
+      Paperless user. If the account has only upload rights, `server test` shows no
+      user name but succeeds.
 - [ ] `wendeblatt send --title "G2 test"` reaches status confirmed and a document ID;
       the document is in Paperless with the right title and tags.
 - [ ] Send the same document twice. 3.x stores a second copy: the output shows
@@ -59,6 +73,16 @@ traces (they are sanitised by `--raw`; look through them anyway before sharing).
       still silent after a reboot; what happens after reinstall without `codesign`.
 - [ ] A scanner that offers https: the fingerprint prompt appears once; a later run
       does not ask; `scanner trust` re-pins after you change the certificate.
+- [ ] **https handshake with the real scanner:** `scanner add <name> --uuid <uuid>`
+      either shows the fingerprint prompt, or fails with exit 31. In the second case
+      write the exact error text into the results table, then repeat with
+      `scanner add <name> --uuid <uuid> --prefer-http` (the CLI prints this command
+      when the scanner also offers http) and continue the checklist over http.
+- [ ] **Keychain prompt count:** answer the first Keychain prompt with plain "Allow"
+      (not "Always Allow") and count the prompts of one `scan start --send` (expect two:
+      preflight read and upload) and of a following `send`; then remove the item
+      ("Wendeblatt - Paperless <server>" in Keychain Access), store the token again and
+      answer "Always Allow": no further prompt, also after a reboot.
 
 ## Failure behaviour
 
@@ -80,6 +104,8 @@ traces (they are sanitised by `--raw`; look through them anyway before sharing).
 | Best `bw_threshold` | | |
 | Local Network prompt (Terminal) | | |
 | Local Network prompt (Raycast) | | |
-| Keychain prompts | | |
+| Keychain prompts ("Allow" vs "Always Allow") | | |
+| https handshake error text (if any) | | |
+| System-trust `server test` without `ca_file` | | |
 | Paperless version | | |
 | Other findings | | |

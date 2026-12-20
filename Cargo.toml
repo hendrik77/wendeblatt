@@ -32,7 +32,7 @@ serde_json = "1"
 # Config file (ADR 0011).
 toml = "1"
 # RFC 3339 timestamps in the manifest.
-time = { version = "0.3", features = ["serde-well-known", "formatting", "parsing"] }
+time = { version = "0.3", features = ["serde-well-known", "formatting", "parsing", "local-offset"] }
 # Command line parsing (CLI skeleton).
 clap = { version = "4", features = ["derive"] }
 # Blocking HTTP client for eSCL (scanner crate). No TLS in v0.1: scanners are

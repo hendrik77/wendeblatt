@@ -195,8 +195,11 @@ fn refresh_names(
     Ok(resolve_with(&fresh, req)?)
 }
 
+/// `scan-YYYYMMDD-HHMMSS.pdf` in the user's local time (Paperless uses the file name as
+/// the title when none is given). If the local offset cannot be determined (a
+/// multi-threaded process on Unix), UTC is used.
 fn upload_filename() -> String {
-    let t = now();
+    let t = OffsetDateTime::now_local().unwrap_or_else(|_| now());
     format!(
         "scan-{:04}{:02}{:02}-{:02}{:02}{:02}.pdf",
         t.year(),

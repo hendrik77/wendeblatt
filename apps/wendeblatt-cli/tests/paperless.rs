@@ -467,6 +467,43 @@ fn crw11_a_400_for_a_numeric_id_is_not_retried() {
 }
 
 #[test]
+fn crw10_the_default_upload_name_uses_local_time() {
+    let px = Px::new();
+    px.scan();
+    // POSIX TZ syntax, needs no zoneinfo database: "XXX-5" is UTC+5.
+    let out = px
+        .cmd()
+        .env("TZ", "XXX-5")
+        .args(["--json", "send"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let up = &px.paperless.uploads()[0];
+    let name = up.file.as_ref().unwrap().filename.clone();
+    let stamp = name
+        .strip_prefix("scan-")
+        .and_then(|n| n.strip_suffix(".pdf"))
+        .unwrap();
+    let num = |r: std::ops::Range<usize>| stamp[r].parse::<u32>().unwrap();
+    let date = time::Date::from_calendar_date(
+        i32::try_from(num(0..4)).unwrap(),
+        time::Month::try_from(u8::try_from(num(4..6)).unwrap()).unwrap(),
+        u8::try_from(num(6..8)).unwrap(),
+    )
+    .unwrap();
+    let clock = time::Time::from_hms(
+        u8::try_from(num(9..11)).unwrap(),
+        u8::try_from(num(11..13)).unwrap(),
+        u8::try_from(num(13..15)).unwrap(),
+    )
+    .unwrap();
+    let local = time::PrimitiveDateTime::new(date, clock);
+    let expected = time::OffsetDateTime::now_utc() + time::Duration::hours(5);
+    let diff = (local.assume_utc() - expected).whole_seconds().abs();
+    assert!(diff < 120, "{name} is not UTC+5 local time (off by {diff}s)");
+}
+
+#[test]
 fn an_unknown_correspondent_name_is_a_usage_error_before_the_upload() {
     let px = Px::new();
     px.scan();

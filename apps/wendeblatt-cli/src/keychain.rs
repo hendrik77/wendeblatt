@@ -52,10 +52,8 @@ impl SecretStore for KeychainStore {
 
     fn set(&self, server: &str, token: &Secret) -> Result<(), SecretError> {
         let store = || {
-            let mut options = PasswordOptions::new_generic_password(
-                KEYCHAIN_SERVICE,
-                &account_for(server),
-            );
+            let mut options =
+                PasswordOptions::new_generic_password(KEYCHAIN_SERVICE, &account_for(server));
             // Shown in Keychain Access instead of the bare service name.
             options.set_label(&label_for(server));
             set_generic_password_options(token.expose().as_bytes(), options)

@@ -469,13 +469,19 @@ fn read_manifest(dir: &Path, id: &SessionId) -> Result<Manifest> {
         path: rel.clone(),
         message: e.to_string(),
     })?;
-    if manifest.manifest_version != super::MANIFEST_VERSION {
+    let mut manifest = manifest;
+    if !(super::MIN_MANIFEST_VERSION..=super::MANIFEST_VERSION).contains(&manifest.manifest_version)
+    {
         return Err(Error::SessionState(format!(
-            "unsupported manifest_version {} (this build understands {})",
+            "unsupported manifest_version {} (this build understands {} to {})",
             manifest.manifest_version,
+            super::MIN_MANIFEST_VERSION,
             super::MANIFEST_VERSION
         )));
     }
+    // An older manifest was filled with the defaults of the newer fields while it was
+    // parsed; from here on it is a current one and is written as such.
+    manifest.manifest_version = super::MANIFEST_VERSION;
     if manifest.id != *id {
         return Err(Error::Corrupt {
             path: rel,

@@ -34,5 +34,11 @@ pub use store::{
     HousekeepingReport, ScannerLock, Selection, SessionGuard, SessionStore, WENDEBLATT_HOME_ENV,
 };
 
-/// Manifest format version written by this build.
-pub const MANIFEST_VERSION: u32 = 1;
+/// Manifest format version written by this build. Version 2 added `options.paper_size`
+/// and `options.bw_threshold`.
+pub const MANIFEST_VERSION: u32 = 2;
+
+/// The oldest manifest version this build still reads. A version 1 manifest (v0.1) is
+/// read with the defaults of the fields version 2 added and rewritten as version 2 on
+/// its next update. Newer versions are refused, never migrated silently.
+pub const MIN_MANIFEST_VERSION: u32 = 1;

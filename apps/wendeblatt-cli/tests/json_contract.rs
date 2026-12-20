@@ -8,7 +8,7 @@ use common::{Env, backs_reversed, fronts};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use wendeblatt_scanner::mock::JobScript;
+use wendeblatt_scanner::mock::{JobScript, MockOptions, Script};
 
 fn keys(v: &Value) -> Vec<String> {
     let mut k: Vec<String> = v.as_object().expect("an object").keys().cloned().collect();
@@ -134,6 +134,7 @@ fn profile_list_and_show() {
             "paper_size",
             "reverse_back_order",
             "rotate_back_180",
+            "bw_threshold",
             "blank_threshold",
             "trailing_blank_back",
             "default_tags",
@@ -360,10 +361,10 @@ fn logs_go_to_stderr_and_stdout_stays_one_json_object() {
 }
 
 #[test]
-fn black_and_white_profiles_are_scanned_as_greyscale_with_a_note() {
+fn black_and_white_profiles_are_scanned_as_greyscale_and_exported_as_one_bit() {
     let env = Env::with_config(
         vec![JobScript::numbered(&[1, 3])],
-        "[[profiles]]\nslug = \"bw\"\nscanner = \"mock\"\nmode = \"simplex\"\ncolor_mode = \"bw\"\n",
+        "[[profiles]]\nslug = \"bw\"\nscanner = \"mock\"\nmode = \"simplex\"\ncolor_mode = \"bw\"\nbw_threshold = 100\n",
     );
     let out = env
         .command()
@@ -371,7 +372,7 @@ fn black_and_white_profiles_are_scanned_as_greyscale_with_a_note() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("greyscale"));
+    assert!(out.stderr.is_empty(), "no v0.1 note any more");
     let post = env
         .mock
         .requests()
@@ -379,4 +380,91 @@ fn black_and_white_profiles_are_scanned_as_greyscale_with_a_note() {
         .find(|r| r.method == "POST")
         .unwrap();
     assert!(post.body.contains("Grayscale8"));
+    assert_eq!(
+        env.code(&["export", "-o", env.out_pdf().to_str().unwrap()]),
+        0
+    );
+    let doc = lopdf::Document::load(env.out_pdf()).unwrap();
+    for (_, page_id) in doc.get_pages() {
+        let page = doc.get_dictionary(page_id).unwrap();
+        let xobjects = page
+            .get(b"Resources")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"XObject")
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        let (_, image_ref) = xobjects.iter().next().unwrap();
+        let image = doc
+            .get_object(image_ref.as_reference().unwrap())
+            .unwrap()
+            .as_stream()
+            .unwrap();
+        assert_eq!(
+            image
+                .dict
+                .get(b"BitsPerComponent")
+                .unwrap()
+                .as_i64()
+                .unwrap(),
+            1
+        );
+    }
+}
+
+fn region_of_first_post(env: &Env) -> (u32, u32) {
+    let post = env
+        .mock
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST")
+        .unwrap();
+    let grab = |tag: &str| -> u32 {
+        let open = format!("<pwg:{tag}>");
+        let start = post.body.find(&open).unwrap() + open.len();
+        post.body[start..]
+            .split('<')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    (grab("Width"), grab("Height"))
+}
+
+#[test]
+fn paper_size_selects_the_scan_region_and_is_checked_against_the_feeder() {
+    for (paper, expected) in [
+        ("a4", (2480, 3508)),
+        ("letter", (2550, 3300)),
+        ("adf-max", (2550, 4200)),
+    ] {
+        let env = Env::with_config(
+            vec![JobScript::numbered(&[1])],
+            &format!(
+                "[[profiles]]\nslug = \"p\"\nscanner = \"mock\"\nmode = \"simplex\"\npaper_size = \"{paper}\"\n"
+            ),
+        );
+        let (code, v) = env.json(&["scan", "start", "--profile", "p"]);
+        assert_eq!(code, 0, "{paper}: {v}");
+        assert_eq!(region_of_first_post(&env), expected, "{paper}");
+        // The choice is part of the session snapshot.
+        let sessions = env.sessions();
+        assert_eq!(sessions.len(), 1);
+    }
+    // A feeder smaller than the paper: refused before a job exists (exit 60).
+    let mut script = Script::new(vec![JobScript::numbered(&[1])]);
+    script.options = MockOptions {
+        max_region: (2480, 3508),
+        ..MockOptions::default()
+    };
+    let env = Env::with_script(
+        script,
+        "[[profiles]]\nslug = \"legal\"\nscanner = \"mock\"\nmode = \"simplex\"\npaper_size = \"legal\"\n",
+    );
+    let (code, v) = env.json(&["scan", "start", "--profile", "legal"]);
+    assert_eq!(code, 60, "{v}");
+    assert_eq!(env.mock.jobs_created(), 0);
 }

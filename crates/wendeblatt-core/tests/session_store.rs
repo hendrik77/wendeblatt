@@ -76,7 +76,7 @@ fn layout_permissions_and_roundtrip() {
     assert_eq!(&loaded, g.manifest());
     assert_eq!(loaded.n_front(), 2);
     let json = fs::read_to_string(dir.join("manifest.json")).unwrap();
-    assert!(json.contains("\"manifest_version\": 1"));
+    assert!(json.contains("\"manifest_version\": 2"));
 }
 
 /// AC-1 end to end: store, interleave, PDF with the right page order.
@@ -442,7 +442,7 @@ fn corrupt_and_foreign_manifests_are_reported_not_trusted() {
 
     // A future manifest_version is refused with exit 53, never migrated silently.
     m["id"] = serde_json::Value::String(id.to_string());
-    m["manifest_version"] = serde_json::json!(2);
+    m["manifest_version"] = serde_json::json!(3);
     fs::write(&path, serde_json::to_vec(&m).unwrap()).unwrap();
     assert_eq!(
         store.load(&id).unwrap_err().exit_code(),
@@ -606,4 +606,70 @@ fn failed_update_leaves_memory_and_disk_unchanged() {
     assert!(g.resolve(&Resolution::AcceptDefault, now()).is_err());
     assert_eq!(g.manifest(), &m_before);
     assert_eq!(fs::read(g.dir().join("manifest.json")).unwrap(), before);
+}
+
+/// A version 1 manifest (v0.1) has no `paper_size` and no `bw_threshold`: it is read with
+/// the defaults and rewritten as version 2 on the next change.
+#[test]
+fn a_version_1_manifest_is_read_and_upgraded() {
+    let (_d, store) = store();
+    let mut g = store.create_session(options(Mode::Simplex), now()).unwrap();
+    let id = g.manifest().id.clone();
+    scan(&mut g, PassNo::One, 1, 1, &[]);
+    drop(g);
+    let path = store.sessions_dir().join(id.as_str()).join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    m["manifest_version"] = serde_json::json!(1);
+    let o = m["options"].as_object_mut().unwrap();
+    assert!(o.remove("paper_size").is_some() && o.remove("bw_threshold").is_some());
+    fs::write(&path, serde_json::to_vec(&m).unwrap()).unwrap();
+
+    let loaded = store.load(&id).unwrap();
+    assert_eq!(loaded.manifest_version, 2);
+    assert_eq!(
+        loaded.options.paper_size,
+        wendeblatt_core::config::PaperSize::AdfMax
+    );
+    assert_eq!(loaded.options.bw_threshold, 128);
+    // A change writes the current format.
+    let mut g = store.open_locked(&id, now()).unwrap();
+    g.begin_pass(PassNo::One, true, now()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"manifest_version\": 2"), "{text}");
+}
+
+/// B/W profiles embed 1-bit Flate images (lossless), not the scanner JPEG.
+#[test]
+fn black_and_white_sessions_embed_one_bit_flate_images() {
+    use wendeblatt_core::config::ColorMode;
+    let (d, store) = store();
+    let mut opts = options(Mode::Simplex);
+    opts.color_mode = ColorMode::Bw;
+    let mut g = store.create_session(opts, now()).unwrap();
+    scan(&mut g, PassNo::One, 1, 2, &[]);
+    assert_eq!(g.manifest().state, SessionState::Merged);
+    let out = d.path().join("bw.pdf");
+    pdf::export_session_pdf(g.dir(), g.manifest(), &Limits::default(), &out, false, true).unwrap();
+    let doc = Document::load_mem(&fs::read(&out).unwrap()).unwrap();
+    let ids: Vec<_> = doc.get_pages().into_values().collect();
+    assert_eq!(ids.len(), 2);
+    for pid in ids {
+        let page = doc.get_dictionary(pid).unwrap();
+        let res = page.get(b"Resources").unwrap().as_dict().unwrap();
+        let x = res.get(b"XObject").unwrap().as_dict().unwrap();
+        let img = doc
+            .get_object(x.get(b"Im0").unwrap().as_reference().unwrap())
+            .unwrap()
+            .as_stream()
+            .unwrap();
+        assert_eq!(
+            img.dict.get(b"BitsPerComponent").unwrap().as_i64().unwrap(),
+            1
+        );
+        assert_eq!(
+            img.dict.get(b"Filter").unwrap().as_name().unwrap(),
+            b"FlateDecode"
+        );
+        assert!(img.dict.get(b"Width").unwrap().as_i64().unwrap() > 0);
+    }
 }

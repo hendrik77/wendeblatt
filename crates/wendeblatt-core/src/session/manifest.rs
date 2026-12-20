@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::{MANIFEST_VERSION, SessionId};
-use crate::config::{ColorMode, Mode, TrailingBlankPolicy};
+use crate::config::{ColorMode, Mode, PaperSize, TrailingBlankPolicy};
 use crate::error::{Error, ExitCode, Result};
 use crate::interleave::{Alignment, Side, Slot, interleave};
 use crate::limits::Limits;
@@ -87,8 +87,23 @@ pub struct Options {
     pub rotate_back_180: bool,
     /// Blank threshold (ink fraction).
     pub blank_threshold: f64,
+    /// Paper size of the profile (manifest version 2; version 1 manifests read as
+    /// `adf-max`, which is what v0.1 scanned).
+    #[serde(default = "default_paper_size")]
+    pub paper_size: PaperSize,
+    /// B/W cut-off (manifest version 2; version 1 manifests read as 128).
+    #[serde(default = "default_bw_threshold")]
+    pub bw_threshold: u8,
     /// Trailing-blank policy.
     pub trailing_blank_back: TrailingBlankPolicy,
+}
+
+fn default_paper_size() -> PaperSize {
+    PaperSize::AdfMax
+}
+
+fn default_bw_threshold() -> u8 {
+    128
 }
 
 /// One accepted page.
@@ -1072,7 +1087,7 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{ColorMode, Mode, TrailingBlankPolicy};
+    use crate::config::{ColorMode, Mode, PaperSize, TrailingBlankPolicy};
     use proptest::prelude::*;
 
     fn t(secs: i64) -> OffsetDateTime {
@@ -1089,6 +1104,8 @@ mod tests {
             reverse_back_order: true,
             rotate_back_180: false,
             blank_threshold: 0.005,
+            paper_size: PaperSize::AdfMax,
+            bw_threshold: 128,
             trailing_blank_back: TrailingBlankPolicy::Ask,
         }
     }

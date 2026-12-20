@@ -101,3 +101,40 @@ fn a_large_progressive_page_is_rejected_before_it_is_decoded() {
     assert!(err.to_string().contains("progressive"), "{err}");
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }
+
+#[test]
+fn black_and_white_conversion_of_a_limit_sized_page_stays_within_the_budget() {
+    // The B/W path decodes at full size (1 byte per pixel); the default pixel limit
+    // bounds it (spec 10.8).
+    use wendeblatt_core::config::ColorMode;
+    let limits = Limits::default();
+    let side = limit_sized_side(limits.max_pixels);
+    let jpeg = {
+        use image::{ColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
+        let raw = vec![200u8; side as usize * side as usize];
+        let mut out = Vec::new();
+        JpegEncoder::new_with_quality(&mut out, 80)
+            .write_image(&raw, side, side, ColorType::L8.into())
+            .unwrap();
+        out
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::open(dir.path().join("store")).unwrap();
+    let mut opts = options(Mode::Simplex);
+    opts.color_mode = ColorMode::Bw;
+    let mut g = store.create_session(opts, now()).unwrap();
+    g.begin_pass(PassNo::One, false, now()).unwrap();
+    g.add_page(PassNo::One, &jpeg, now()).unwrap();
+    g.finish_pass(PassNo::One, now()).unwrap();
+    if !reset_peak_rss() {
+        eprintln!("skipped: cannot reset VmHWM");
+        return;
+    }
+    let out = dir.path().join("bw.pdf");
+    pdf::export_session_pdf(g.dir(), g.manifest(), &limits, &out, true, false).unwrap();
+    let peak_mib = peak_rss_kib() / 1024;
+    assert!(
+        peak_mib < BUDGET_MIB,
+        "B/W conversion of a limit-sized page peaked at {peak_mib} MiB; budget {BUDGET_MIB} MB"
+    );
+}

@@ -35,7 +35,8 @@ server = "home"                            # optional; default server for send
 mode = "duplex"                            # "duplex" | "simplex"
 resolution_dpi = 300                       # must be advertised by the scanner (7.3)
 color_mode = "greyscale"                   # "color" | "greyscale" | "bw"
-paper_size = "adf-max"                     # "adf-max" | "a4" | "letter" | "legal"
+paper_size = "adf-max"                     # "adf-max" | "a4" | "letter" | "legal" (region in 1/300 inch)
+bw_threshold = 128                         # color_mode = "bw": 1..=255, lighter than this is white
 reverse_back_order = true                  # default true
 rotate_back_180 = false                    # default false
 blank_threshold = 0.005                    # ink fraction, 0.0..=0.2, default 0.005

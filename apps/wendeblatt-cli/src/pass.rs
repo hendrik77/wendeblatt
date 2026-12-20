@@ -101,7 +101,8 @@ fn scan_params(manifest: &Manifest) -> ScanParams {
     ScanParams {
         resolution_dpi: o.resolution_dpi,
         color: o.color_mode == ColorMode::Color,
-        region: None,
+        // `adf-max` is `None`: the client then asks for the feeder's advertised maximum.
+        region: o.paper_size.region_300(),
     }
 }
 
@@ -214,13 +215,6 @@ pub(crate) fn run(
     // 2. Locks.
     let (mut guard, created, _scanner_lock) = acquire(app, args, &target, profile)?;
     let id = guard.manifest().id.clone();
-    if guard.manifest().options.color_mode == ColorMode::Bw {
-        eprintln!(
-            "note: black-and-white is scanned as 8-bit greyscale in v0.1 \
-             (client-side thresholding arrives in v0.2)"
-        );
-    }
-
     // A leftover cancel request must not cancel this pass; from here on a request
     // made by `scan cancel` does (CRV-03).
     guard.clear_cancel_request();

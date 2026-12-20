@@ -52,6 +52,22 @@ pub enum PaperSize {
     Legal,
 }
 
+impl PaperSize {
+    /// The scan region in 1/300 inch (width, height) for an explicit size; `None` for
+    /// [`PaperSize::AdfMax`] (the full region the feeder advertises).
+    pub const fn region_300(self) -> Option<(u32, u32)> {
+        match self {
+            PaperSize::AdfMax => None,
+            // 210 x 297 mm.
+            PaperSize::A4 => Some((2480, 3508)),
+            // 8.5 x 11 in.
+            PaperSize::Letter => Some((2550, 3300)),
+            // 8.5 x 14 in.
+            PaperSize::Legal => Some((2550, 4200)),
+        }
+    }
+}
+
 /// What to do with a flagged blank back of the last paired sheet (spec 5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -105,6 +121,9 @@ fn default_true() -> bool {
 fn default_threshold() -> f64 {
     0.005
 }
+fn default_bw_threshold() -> u8 {
+    128
+}
 fn default_mode() -> Mode {
     Mode::Duplex
 }
@@ -154,6 +173,10 @@ pub struct ProfileConfig {
     /// Rotate back pages by 180 degrees (default false).
     #[serde(default)]
     pub rotate_back_180: bool,
+    /// Black-and-white cut-off, 1 to 255: in `color_mode = "bw"` a greyscale pixel
+    /// at or above this value becomes white, a darker one black.
+    #[serde(default = "default_bw_threshold")]
+    pub bw_threshold: u8,
     /// Maximum ink fraction of a blank page, 0.0 to 0.2.
     #[serde(default = "default_threshold")]
     pub blank_threshold: f64,
@@ -183,6 +206,8 @@ impl ProfileConfig {
             reverse_back_order: self.reverse_back_order,
             rotate_back_180: self.rotate_back_180,
             blank_threshold: self.blank_threshold,
+            paper_size: self.paper_size,
+            bw_threshold: self.bw_threshold,
             trailing_blank_back: self.trailing_blank_back,
         }
     }
@@ -423,6 +448,12 @@ impl Config {
                     p.slug
                 )));
             }
+            if p.bw_threshold == 0 {
+                return Err(cfg_err(format!(
+                    "profile {:?}: bw_threshold must be 1..=255",
+                    p.slug
+                )));
+            }
             if !(0.0..=0.2).contains(&p.blank_threshold) {
                 return Err(cfg_err(format!(
                     "profile {:?}: blank_threshold must be 0.0..=0.2",
@@ -584,6 +615,8 @@ mod tests {
         assert!(err("session_ttl_hours = 169\n").contains("session_ttl_hours"));
         assert!(err("[[profiles]]\nslug=\"a\"\nresolution_dpi=50\n").contains("resolution_dpi"));
         assert!(err("[[profiles]]\nslug=\"a\"\nblank_threshold=0.5\n").contains("blank_threshold"));
+        assert!(err("[[profiles]]\nslug=\"a\"\nbw_threshold=0\n").contains("bw_threshold"));
+        assert!(err("[[profiles]]\nslug=\"a\"\nbw_threshold=256\n").contains("bw_threshold"));
         assert!(err("[limits]\nmax_pages_per_pass = 0\n").contains("max_pages_per_pass"));
         assert!(err("[[profiles]]\nslug=\"a\"\ndefault_tags=[1,1]\n").contains("default_tags"));
     }
@@ -597,6 +630,14 @@ mod tests {
             err("[[scanners]]\nname=\"s\"\nurl=\"https://h/eSCL\"\ncert_sha256=\"aa\"\n")
                 .contains("cert_sha256")
         );
+    }
+
+    #[test]
+    fn paper_sizes_map_to_regions_in_300ths_of_an_inch() {
+        assert_eq!(PaperSize::AdfMax.region_300(), None);
+        assert_eq!(PaperSize::A4.region_300(), Some((2480, 3508)));
+        assert_eq!(PaperSize::Letter.region_300(), Some((2550, 3300)));
+        assert_eq!(PaperSize::Legal.region_300(), Some((2550, 4200)));
     }
 
     #[test]

@@ -19,6 +19,7 @@ use std::path::Path;
 use pdf_writer::writers::Catalog;
 use pdf_writer::{Chunk, Content, Filter, Name, Rect, Ref};
 
+use crate::config::ColorMode;
 use crate::error::{Error, Result};
 use crate::jpeg;
 use crate::limits::Limits;
@@ -104,6 +105,11 @@ impl RawImage {
             }
         }
         Self::checked(width, height, RawFormat::Gray1, out)
+    }
+
+    /// The pixel data (packed rows for 1-bit images).
+    pub fn data(&self) -> &[u8] {
+        &self.data
     }
 
     /// Width in pixels.
@@ -365,6 +371,27 @@ fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
+/// How the pages of a session are encoded into the PDF.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageEncoding {
+    /// Scan resolution (determines the page size in points).
+    pub dpi: u32,
+    /// `Some(cut-off)` converts every page to 1-bit black and white ([`crate::bw`]);
+    /// `None` embeds the scanner JPEG unmodified.
+    pub bw_threshold: Option<u8>,
+}
+
+impl PageEncoding {
+    /// The encoding the session's profile snapshot asks for.
+    pub fn of(manifest: &Manifest) -> Self {
+        let o = &manifest.options;
+        PageEncoding {
+            dpi: o.resolution_dpi,
+            bw_threshold: (o.color_mode == ColorMode::Bw).then_some(o.bw_threshold),
+        }
+    }
+}
+
 /// Writes the PDF of a merged session to `out`, one page at a time.
 ///
 /// The page order, rotation and omissions come from [`Manifest::layout`], so the
@@ -383,7 +410,7 @@ pub fn write_session_pdf<W: Write>(
     write_layout_pdf(
         session_dir,
         &layout,
-        manifest.options.resolution_dpi,
+        PageEncoding::of(manifest),
         limits,
         out,
     )
@@ -396,14 +423,20 @@ pub fn write_session_pdf<W: Write>(
 pub fn write_layout_pdf<W: Write>(
     session_dir: &Path,
     layout: &[LayoutEntry],
-    dpi: u32,
+    encoding: PageEncoding,
     limits: &Limits,
     out: W,
 ) -> Result<(W, PdfSummary)> {
     let mut builder = PdfBuilder::new(out, *limits)?;
     for entry in layout.iter().filter(|e| e.omitted.is_none()) {
         let bytes = read_limited(&session_dir.join(&entry.file), limits.max_page_bytes)?;
-        builder.add_jpeg_page(&bytes, dpi, entry.rotation)?;
+        if let Some(threshold) = encoding.bw_threshold {
+            let image = crate::bw::bilevel_from_jpeg(&bytes, threshold, limits)?;
+            drop(bytes);
+            builder.add_raw_page(&image, encoding.dpi, entry.rotation)?;
+        } else {
+            builder.add_jpeg_page(&bytes, encoding.dpi, entry.rotation)?;
+        }
         // `bytes` is dropped here: one page of image data at a time.
     }
     let pages = builder.page_count();
@@ -465,7 +498,7 @@ pub fn export_session_pdf(
         let (file, summary) = write_layout_pdf(
             session_dir,
             &layout,
-            manifest.options.resolution_dpi,
+            PageEncoding::of(manifest),
             limits,
             io::BufWriter::new(file),
         )?;

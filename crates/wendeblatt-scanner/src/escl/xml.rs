@@ -344,7 +344,7 @@ pub(crate) fn parse_status(bytes: &[u8], limits: &Limits) -> Result<StatusInfo, 
 
 /// Builds the `ScanSettings` document for a feeder job: input source, region in
 /// 1/300 inch, JPEG, resolution and colour mode. B/W is requested as 8-bit
-/// greyscale (client-side thresholding is v0.2).
+/// greyscale; the client thresholds it when the PDF is built.
 pub(crate) fn build_scan_settings(params: &ScanParams, region: Option<(u32, u32)>) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\

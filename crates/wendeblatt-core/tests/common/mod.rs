@@ -3,7 +3,7 @@
 
 use image::{ColorType, ImageEncoder, codecs::jpeg::JpegEncoder};
 use time::OffsetDateTime;
-use wendeblatt_core::config::{ColorMode, Mode, TrailingBlankPolicy};
+use wendeblatt_core::config::{ColorMode, Mode, PaperSize, TrailingBlankPolicy};
 use wendeblatt_core::session::Options;
 
 pub(crate) fn now() -> OffsetDateTime {
@@ -20,6 +20,8 @@ pub(crate) fn options(mode: Mode) -> Options {
         reverse_back_order: true,
         rotate_back_180: false,
         blank_threshold: 0.005,
+        paper_size: PaperSize::AdfMax,
+        bw_threshold: 128,
         trailing_blank_back: TrailingBlankPolicy::Ask,
     }
 }

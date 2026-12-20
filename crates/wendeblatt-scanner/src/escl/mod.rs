@@ -263,6 +263,19 @@ impl EsclScanner {
         &self.base
     }
 
+    /// The feeder state from `ScannerStatus` (for example `ScannerAdfLoaded`), made
+    /// short and printable; `None` if the device does not report one.
+    ///
+    /// # Errors
+    /// See [`ScannerError`].
+    pub fn adf_state(&self) -> Result<Option<String>, ScannerError> {
+        let status = self.read_status(&Limits::default())?;
+        Ok(status
+            .adf_state
+            .map(|s| sanitise(&s))
+            .filter(|s| !s.is_empty()))
+    }
+
     fn url(&self, suffix: &str) -> String {
         format!("{}/{suffix}", self.base)
     }

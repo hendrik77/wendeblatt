@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use wendeblatt_core::config::Config;
 use wendeblatt_core::session::{HousekeepingReport, SessionStore};
 use wendeblatt_paperless::SecretStore;
+use wendeblatt_scanner::ScannerDiscovery;
 
 use crate::error::CliResult;
 use crate::output::Out;
@@ -22,6 +23,8 @@ pub(crate) struct App {
     pub store: SessionStore,
     /// The token store (Keychain, or the test store in test builds).
     pub secrets: Box<dyn SecretStore>,
+    /// mDNS discovery (a fake in test builds).
+    pub discovery: Box<dyn ScannerDiscovery>,
     /// What the startup housekeeping did (`session purge --expired` reports it).
     pub housekeeping: HousekeepingReport,
 }
@@ -65,6 +68,7 @@ impl App {
             config,
             store,
             secrets: crate::secrets::open(),
+            discovery: crate::target::open_discovery(),
             housekeeping,
         })
     }

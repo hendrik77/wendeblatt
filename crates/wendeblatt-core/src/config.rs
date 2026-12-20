@@ -259,7 +259,8 @@ fn check_url(what: &str, url: &str) -> Result<bool> {
     Ok(https)
 }
 
-fn is_uuid(s: &str) -> bool {
+/// Whether `s` is a lowercase UUID (`8-4-4-4-12` hex digits).
+pub fn is_uuid(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     let lens = [8, 4, 4, 4, 12];
     parts.len() == 5

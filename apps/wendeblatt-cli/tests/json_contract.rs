@@ -333,26 +333,6 @@ fn usage_errors_are_exit_2_and_json_when_asked() {
 }
 
 #[test]
-fn scanner_discovery_commands_are_present_but_report_not_available() {
-    let env = duplex_env();
-    for args in [
-        vec!["scanner", "discover"],
-        vec!["scanner", "info", "http://x/eSCL"],
-    ] {
-        let (code, v) = env.json(&args);
-        assert_eq!(code, 1, "{args:?}: {v}");
-        assert_eq!(v["error"]["code"], "internal");
-        assert!(
-            v["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("not available yet"),
-            "{args:?}: {v}"
-        );
-    }
-}
-
-#[test]
 fn logs_go_to_stderr_and_stdout_stays_one_json_object() {
     let env = duplex_env();
     let out = env

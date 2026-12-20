@@ -14,7 +14,7 @@ use wendeblatt_core::config::{ColorMode, ProfileConfig};
 use wendeblatt_core::session::{
     Manifest, PassNo, PassState, ScannerLock, Selection, SessionGuard, SessionId,
 };
-use wendeblatt_scanner::escl::{EsclOptions, EsclScanner};
+use wendeblatt_scanner::escl::EsclOptions;
 use wendeblatt_scanner::{ScanParams, ScannerBackend, Step};
 
 use crate::app::{App, now};
@@ -191,18 +191,25 @@ pub(crate) fn run(
                 ))
             })?;
             let reference = scanner.as_deref().or(p.scanner.as_deref());
-            (target::resolve(&app.config, reference)?, Some(p))
+            (
+                target::resolve(&app.config, reference, app.discovery.as_ref())?,
+                Some(p),
+            )
         }
         Kind::Pass2 => {
             let sid = app.store.select(Selection::Active, args.session.as_ref())?;
             let manifest = app.store.load(&sid)?;
             (
-                target::from_key(&app.config, manifest.options.scanner.as_deref())?,
+                target::from_key(
+                    &app.config,
+                    manifest.options.scanner.as_deref(),
+                    app.discovery.as_ref(),
+                )?,
                 None,
             )
         }
     };
-    let scanner = EsclScanner::new(&target.url, EsclOptions::default())?;
+    let scanner = target.connect(EsclOptions::default())?;
 
     // 2. Locks.
     let (mut guard, created, _scanner_lock) = acquire(app, args, &target, profile)?;

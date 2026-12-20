@@ -12,10 +12,14 @@
 //! of ADR 0008 (a jam must never look like a clean end).
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use wendeblatt_core::{ExitCode, Limits};
 
+pub use discovery::{
+    DiscoveredScanner, MdnsDiscovery, ScannerDiscovery, StaticDiscovery, test_discovery_from_env,
+};
+
+pub mod discovery;
 pub mod escl;
 #[cfg(feature = "mock")]
 pub mod mock;
@@ -195,27 +199,6 @@ impl std::fmt::Debug for CancelHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("CancelHandle")
     }
-}
-
-/// A scanner found by discovery. Discovery itself (mDNS `_uscan._tcp` and
-/// `_uscans._tcp`) is v0.2; manual URLs are first-class and need none of this.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiscoveredScanner {
-    /// Service name as advertised.
-    pub name: String,
-    /// Base URL of the eSCL root, including the TXT `rs` path.
-    pub url: String,
-    /// Device UUID from the TXT record, if present.
-    pub uuid: Option<String>,
-}
-
-/// Seam for mDNS discovery (v0.2). Nothing implements it in v0.1.
-pub trait ScannerDiscovery {
-    /// Browses for scanners for at most `timeout`.
-    ///
-    /// # Errors
-    /// [`ScannerError::Unreachable`] if nothing can be browsed.
-    fn discover(&self, timeout: Duration) -> Result<Vec<DiscoveredScanner>, ScannerError>;
 }
 
 /// A running scan job.

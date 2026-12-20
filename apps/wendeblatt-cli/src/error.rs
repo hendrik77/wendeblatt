@@ -32,15 +32,6 @@ impl CliError {
         self
     }
 
-    /// A command that belongs to a later part of v0.2.
-    pub(crate) fn not_available(what: &str) -> Self {
-        // The specification names no code for this; 1 (internal) is the closest.
-        Self::new(
-            ExitCode::Internal,
-            format!("{what} is not available yet (planned for v0.2 part B)"),
-        )
-    }
-
     #[must_use]
     pub(crate) fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());

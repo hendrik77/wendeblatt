@@ -1,5 +1,4 @@
-//! The command tree (spec 9.1). `scanner discover|info` is part of the grammar and
-//! answers "not available yet" until v0.2 part B (mDNS discovery).
+//! The command tree (spec 9.1).
 
 use clap::{Args, Parser, Subcommand};
 use wendeblatt_core::session::SessionId;
@@ -20,7 +19,7 @@ pub(crate) struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// Find and inspect scanners (not available yet).
+    /// Find, inspect and pin scanners.
     #[command(subcommand)]
     Scanner(ScannerCommand),
     /// Scan profiles.
@@ -51,11 +50,15 @@ pub(crate) enum Command {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ScannerCommand {
-    /// List eSCL scanners found via mDNS (not available yet).
-    Discover,
-    /// Show the capabilities of a scanner (not available yet).
+    /// List eSCL scanners found via mDNS.
+    Discover {
+        /// How long to browse, in seconds.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u64).range(1..=30))]
+        timeout: u64,
+    },
+    /// Show the capabilities of a scanner.
     Info {
-        /// Scanner URL or ID.
+        /// Scanner URL, `uuid:<uuid>` or the name of a `[[scanners]]` entry.
         target: String,
     },
 }
@@ -367,6 +370,7 @@ mod tests {
             &["wendeblatt", "server", "remove", "home"],
             &["wendeblatt", "send", "--wait-timeout", "30"],
             &["wendeblatt", "scanner", "discover"],
+            &["wendeblatt", "scanner", "discover", "--timeout", "5"],
             &["wendeblatt", "scanner", "info", "http://x/eSCL"],
             &["wendeblatt", "doctor"],
             &["wendeblatt", "config", "path"],

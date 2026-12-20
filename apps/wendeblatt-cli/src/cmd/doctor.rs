@@ -14,14 +14,15 @@ use wendeblatt_core::ExitCode;
 use wendeblatt_core::config::{Config, ServerConfig};
 use wendeblatt_core::session::SessionStore;
 use wendeblatt_paperless::{BaseUrl, ClientOptions, PaperlessClient, PaperlessError, SecretStore};
-use wendeblatt_scanner::ScannerBackend;
-use wendeblatt_scanner::escl::{EsclOptions, EsclScanner};
+use wendeblatt_scanner::escl::EsclOptions;
+use wendeblatt_scanner::{ScannerBackend, ScannerDiscovery};
 
 use crate::app::load_config;
 use crate::error::{CliError, CliResult};
 use crate::output::Out;
 use crate::paths;
 use crate::secrets;
+use crate::target;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Status {
@@ -199,9 +200,10 @@ pub(crate) fn run(out: Out) -> CliResult<()> {
     };
 
     // Scanners.
+    let discovery = target::open_discovery();
     let mut tailnet = 0usize;
     for s in &config.scanners {
-        checks.push(scanner_check(&s.name, &s.url));
+        checks.push(scanner_check(&config, &s.name, discovery.as_ref()));
         if BaseUrl::parse(&s.url).is_ok_and(|b| b.is_tailnet_host()) {
             tailnet += 1;
         }
@@ -210,9 +212,10 @@ pub(crate) fn run(out: Out) -> CliResult<()> {
         checks.push(Check::new(
             "scanners",
             Status::Skipped,
-            "no scanner is configured (add a [[scanners]] entry; discovery arrives in v0.2 part B)",
+            "no scanner is configured (see: wendeblatt scanner discover, then scanner add)",
         ));
     }
+    checks.push(discovery_check(discovery.as_ref()));
 
     // Servers.
     for server in &config.servers {
@@ -245,31 +248,65 @@ fn empty_config() -> CliResult<Config> {
     Ok(Config::parse("schema_version = 1\n")?)
 }
 
-fn scanner_check(name: &str, url: &str) -> Check {
+/// Browses mDNS for a short while: `ok` if anything answers, a warning (never a failure,
+/// the manual URL path stays usable) with the Local Network hint otherwise.
+fn discovery_check(discovery: &dyn ScannerDiscovery) -> Check {
+    match discovery.discover(Duration::from_secs(2)) {
+        Ok(found) if !found.is_empty() => Check::ok(
+            "discovery",
+            format!("mDNS found {} scanner(s) on this network", found.len()),
+        ),
+        Ok(_) => Check::new(
+            "discovery",
+            Status::Warn,
+            "mDNS found no scanner on this network",
+        )
+        .hint(Some(
+            "On macOS 15 and later the Local Network permission of Terminal or Raycast may be \
+             missing (System Settings > Privacy & Security > Local Network). mDNS does not \
+             cross Tailscale; use a manual scanner URL there.",
+        )),
+        Err(e) => Check::new("discovery", Status::Warn, e.to_string()),
+    }
+}
+
+fn scanner_check(config: &Config, name: &str, discovery: &dyn ScannerDiscovery) -> Check {
     let id = format!("scanner:{name}");
-    let transport = if url.to_ascii_lowercase().starts_with("https://") {
+    let t = match target::resolve(config, Some(name), discovery) {
+        Ok(t) => t,
+        Err(e) => return Check::failed(id, e.code, e.message),
+    };
+    let transport = if t.url.to_ascii_lowercase().starts_with("https://") {
         "https"
     } else {
         "http"
     };
     let extra = |c: Check| {
         c.with("transport", json!(transport))
-            .with("discovery", json!("manual"))
+            .with("discovery", json!(t.via.word()))
     };
     let opts = EsclOptions {
         connect_timeout: Duration::from_secs(3),
         request_timeout: Duration::from_secs(5),
         ..EsclOptions::default()
     };
-    let scanner = match EsclScanner::new(url, opts) {
+    let scanner = match t.connect(opts) {
         Ok(s) => s,
-        Err(e) => return extra(Check::failed(id, e.exit_code(), e.to_string())),
+        Err(e) => {
+            let hint = e.hint_text();
+            return extra(Check::failed(id, e.code, e.message).hint(hint));
+        }
+    };
+    let how = match t.via {
+        target::Via::Manual => "manual URL",
+        target::Via::Discovered => "found via mDNS",
+        target::Via::StoredUrl => "mDNS did not find it, stored URL",
     };
     match scanner.capabilities() {
         Ok(caps) => extra(Check::ok(
             id,
             format!(
-                "reachable over {transport} (manual URL){}",
+                "reachable over {transport} ({how}){}",
                 caps.make_and_model
                     .map(|m| format!(": {}", wendeblatt_core::text::printable(&m, 60)))
                     .unwrap_or_default()
@@ -277,9 +314,10 @@ fn scanner_check(name: &str, url: &str) -> Check {
         )),
         Err(e) => {
             let msg = wendeblatt_core::text::printable(&e.to_string(), 200);
-            extra(Check::failed(id, e.exit_code(), msg).hint(Some(
+            let code = e.exit_code();
+            extra(Check::failed(id, code, msg).hint(Some(
                 "Check that the scanner is on, on the same network, and that the terminal \
-                     has the macOS Local Network permission.",
+                 has the macOS Local Network permission.",
             )))
         }
     }

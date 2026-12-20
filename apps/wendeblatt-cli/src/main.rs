@@ -1,8 +1,7 @@
 //! The `wendeblatt` command line interface (spec section 9, ADR 0009).
 //!
 //! Commands: `profile`, `scan` (with `--send`), `session` (incl. `check`), `export`,
-//! `send`, `server`, `doctor` and `config path`. `scanner discover|info` is part of the
-//! grammar and answers "not available yet" (exit 1) until v0.2 part B.
+//! `send`, `server`, `scanner`, `doctor` and `config path`.
 //!
 //! Output: with `--json` exactly one JSON object on stdout (`schema_version`,
 //! `ok`, command fields; failures carry `error`), otherwise human text. Logs go to
@@ -60,7 +59,7 @@ fn dispatch(cli: Cli, out: Out) -> CliResult<()> {
             cmd::config_cmd::path(out, &paths);
             Ok(())
         }
-        Command::Scanner(_) => Err(CliError::not_available("`scanner`")),
+        Command::Scanner(c) => cmd::scanner::run(&App::open(out)?, c),
         Command::Send(a) => cmd::send::run(&App::open(out)?, &a),
         Command::Server(c) => cmd::server::run(&App::open(out)?, c),
         Command::Doctor => cmd::doctor::run(out),

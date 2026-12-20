@@ -794,6 +794,13 @@ fn doctor_reports_each_check_and_exits_0_when_all_is_well() {
         assert!(ids.contains(&want), "{ids:?}");
     }
     assert!(v["summary"]["ok"].as_u64().unwrap() >= 3);
+    // The scanner is reported as a manual URL; discovery found nothing (test fake): a
+    // warning with the Local Network hint, not a failure.
+    let scanner = checks.iter().find(|c| c["id"] == "scanner:mock").unwrap();
+    assert_eq!(scanner["discovery"], "manual");
+    let discovery = checks.iter().find(|c| c["id"] == "discovery").unwrap();
+    assert_eq!(discovery["status"], "warn");
+    assert!(discovery["hint"].as_str().unwrap().contains("Local Network"));
     for c in checks {
         assert!(["ok", "warn", "fail", "skipped"].contains(&c["status"].as_str().unwrap()));
     }

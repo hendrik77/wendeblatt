@@ -6,6 +6,8 @@
 //! `/api/...`) and any query or fragment are stripped, and `/api/` is appended by the
 //! client when it builds a request URL. A path in front of a known UI route is kept as
 //! the prefix of a sub-path installation (`/paperless/dashboard` gives `/paperless`).
+//! Limitation: the path is cut at the first UI segment, so a sub-path prefix that
+//! itself starts with one of those words (`/mail/paperless`) cannot be used.
 //! Credentials in the URL are refused.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -179,6 +181,7 @@ fn strip_scheme<'a>(input: &'a str, scheme: &str) -> Option<&'a str> {
 
 fn split_host_port(authority: &str) -> Result<(String, Option<u16>), PaperlessError> {
     let bad_port = || url_err("the port must be a number from 1 to 65535");
+    let bracketed = authority.starts_with('[');
     let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
         let (addr, after) = inner
             .split_once(']')
@@ -195,7 +198,9 @@ fn split_host_port(authority: &str) -> Result<(String, Option<u16>), PaperlessEr
             None => (authority.to_ascii_lowercase(), None),
         }
     };
-    if !host.contains(':') && !valid_host(&host) {
+    // Only a parsed, bracketed IPv6 address may contain a colon; everything else must be
+    // a plain host name or IPv4 address.
+    if !bracketed && !valid_host(&host) {
         return Err(url_err("the URL has no valid host name"));
     }
     let port = match port {
@@ -330,9 +335,27 @@ mod tests {
             "https://h ost.example",
             "https://[::1",
             "https://.example",
+            "https://::1/",
+            "https://a:b:80/x",
+            "https://2001:db8::1/",
+            "https://[a:b]:80",
         ] {
             assert!(BaseUrl::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_ui_segment_inside_a_sub_path_prefix_is_a_known_limitation() {
+        // Documented (spec A.10): the path is cut at the first UI segment, so a prefix
+        // that itself starts with a UI word cannot be used as a sub-path.
+        assert_eq!(
+            norm("https://h.example/mail/paperless/dashboard"),
+            "https://h.example"
+        );
+        assert_eq!(
+            norm("https://h.example/pl/mail/dashboard"),
+            "https://h.example/pl"
+        );
     }
 
     #[test]

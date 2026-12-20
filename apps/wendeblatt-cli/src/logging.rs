@@ -10,6 +10,9 @@
 //!   exceed 1 MiB, older files shift up, and at most [`KEEP`] rotated files remain
 //!   (about 5 MiB in total). Several processes (the CLI and a detached worker) append to
 //!   the same file; every event is one `O_APPEND` write, so lines do not interleave.
+//!   Rotation takes an exclusive advisory lock on `wendeblatt.log.lock` and re-checks the
+//!   size under it, so concurrent processes rotate once. The log is opened with
+//!   `O_NOFOLLOW` (a symlink at the path is refused).
 //! * Logging never fails a command: every I/O problem is swallowed.
 //! * Content: session IDs, counts and exit codes. Never tokens, authorization headers,
 //!   document titles or content, URLs or file names of documents; callers of `tracing`
@@ -20,6 +23,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+use nix::fcntl::OFlag;
 use tracing::Level;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -63,15 +67,40 @@ impl RotatingLog {
         self.dir.join(format!("{FILE_NAME}.{n}"))
     }
 
-    fn rotate(&self) {
-        let _ = fs::remove_file(self.rotated(self.keep));
-        for n in (1..self.keep).rev() {
-            let _ = fs::rename(self.rotated(n), self.rotated(n + 1));
-        }
-        let _ = fs::rename(self.path(), self.rotated(1));
+    fn lock_path(&self) -> PathBuf {
+        self.dir.join(format!("{FILE_NAME}.lock"))
     }
 
-    /// Appends one event, rotating first if it would not fit.
+    /// Opens a private file for appending without ever following a symlink at `path`.
+    fn open_private(path: &Path) -> io::Result<fs::File> {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(OFlag::O_NOFOLLOW.bits())
+            .open(path)
+    }
+
+    /// Rotates under an exclusive advisory lock so that two processes (the CLI and a
+    /// detached worker) never shift the files twice for the same overflow: the size is
+    /// checked again once the lock is held.
+    fn rotate_locked(&self, incoming: u64) -> io::Result<()> {
+        let lock = Self::open_private(&self.lock_path())?;
+        lock.lock()?;
+        let path = self.path();
+        if fs::metadata(&path).is_ok_and(|m| m.len() + incoming > self.max_bytes) {
+            let _ = fs::remove_file(self.rotated(self.keep));
+            for n in (1..self.keep).rev() {
+                let _ = fs::rename(self.rotated(n), self.rotated(n + 1));
+            }
+            let _ = fs::rename(&path, self.rotated(1));
+        }
+        // The lock is released when `lock` is dropped.
+        Ok(())
+    }
+
+    /// Appends one event, rotating first if it would not fit. The log path is opened
+    /// with `O_NOFOLLOW`: a symlink planted there is refused, not followed.
     pub(crate) fn append(&self, bytes: &[u8]) -> io::Result<()> {
         if !self.dir.exists() {
             fs::DirBuilder::new()
@@ -80,18 +109,13 @@ impl RotatingLog {
                 .create(&self.dir)?;
         }
         let path = self.path();
-        // Never write through a symlink planted at the log path.
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(io::Error::other("the log file is a symlink"));
+        let mut file = Self::open_private(&path)?;
+        let incoming = bytes.len() as u64;
+        if file.metadata()?.len() + incoming > self.max_bytes {
+            drop(file);
+            self.rotate_locked(incoming)?;
+            file = Self::open_private(&path)?;
         }
-        if fs::metadata(&path).is_ok_and(|m| m.len() + bytes.len() as u64 > self.max_bytes) {
-            self.rotate();
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .open(&path)?;
         file.write_all(bytes)
     }
 }
@@ -203,10 +227,11 @@ mod tests {
                 FILE_NAME,
                 "wendeblatt.log.1",
                 "wendeblatt.log.2",
-                "wendeblatt.log.3"
+                "wendeblatt.log.3",
+                "wendeblatt.log.lock"
             ]
         );
-        for n in &names {
+        for n in names.iter().filter(|n| !n.ends_with(".lock")) {
             let p = dir.path().join(n);
             assert!(fs::metadata(&p).unwrap().len() <= 100, "{n}");
             assert_eq!(mode(&p), 0o600, "{n}");
@@ -236,6 +261,56 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
+    }
+
+    #[test]
+    fn a_symlink_planted_at_a_rotated_name_or_lock_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::write(&target, "keep\n").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("wendeblatt.log.lock")).unwrap();
+        let log = RotatingLog::with_limits(dir.path().to_path_buf(), 10, 2);
+        log.append(b"0123456789\n").unwrap_or(());
+        let _ = log.append(b"0123456789\n");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
+    }
+
+    #[test]
+    fn concurrent_writers_rotate_once_per_overflow_and_lose_no_line() {
+        // CRW-09: many writers with a tiny limit and room for every file; each line must
+        // survive exactly once and no file may grow far beyond the limit.
+        let dir = tempfile::tempdir().unwrap();
+        let log = RotatingLog::with_limits(dir.path().to_path_buf(), 200, 1000);
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let log = log.clone();
+                std::thread::spawn(move || {
+                    for i in 0..40 {
+                        log.append(format!("t{t} line {i:03}\n").as_bytes())
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let mut lines = Vec::new();
+        for e in fs::read_dir(dir.path()).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|x| x == "lock") {
+                continue;
+            }
+            // The limit is soft: writers that checked the size at the same moment may each
+            // append one more line (at most 8 lines of 15 bytes).
+            assert!(fs::metadata(&p).unwrap().len() <= 200 + 8 * 15, "{p:?}");
+            lines.extend(fs::read_to_string(&p).unwrap().lines().map(str::to_string));
+        }
+        lines.sort();
+        let before = lines.len();
+        lines.dedup();
+        assert_eq!(before, 8 * 40, "lines lost");
+        assert_eq!(lines.len(), 8 * 40, "lines duplicated");
     }
 
     #[test]

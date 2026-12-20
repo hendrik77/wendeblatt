@@ -27,6 +27,8 @@ signal-hook = "0.4"
 rpassword = "7"
 # Wipes the buffers a token is read into (already a dependency of the core crates).
 zeroize = "1"
+# O_NOFOLLOW for the log files (safe constant; `nix` is already in the tree).
+nix = { version = "0.32", default-features = false, features = ["fs"] }
 
 # The Keychain binding (generic passwords). macOS only; the Linux build has no secret
 # store at all (ADR 0010).

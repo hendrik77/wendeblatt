@@ -83,6 +83,8 @@ fn main() -> std::process::ExitCode {
         Err(e) => {
             let informational =
                 matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion);
+            // A missing argument quotes no value; every other kind may.
+            let echoes_values = e.kind() != ErrorKind::MissingRequiredArgument;
             if !informational && echoes_values && carries_token(&args) {
                 // clap would echo the offending value, which may be the token itself.
                 let err = CliError::usage(

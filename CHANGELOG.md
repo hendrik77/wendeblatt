@@ -8,6 +8,19 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 ## [Unreleased]
 
 ### Added
+- v0.2 part B, scanner side: mDNS discovery (`scanner discover`, `scanner info`
+  with `--raw` sanitised eSCL traces, `scanner add`, `scanner trust`); `https://`
+  scanners with trust-on-first-use SHA-256 certificate pinning (exit 31 on a missing
+  or changed pin); UUID pins resolved at scan time; client-side black and white
+  (`bw_threshold`, 1-bit PDF pages); `paper_size` a4, letter and legal honoured
+  (manifest version 2, version 1 still readable); rotated private log files
+  (ADR 0011); `doctor` discovery check.
+- Raycast and Tinycast Script Commands in `integrations/raycast/` (scan fronts, scan
+  backs, status, cancel, export PDF, send to Paperless, doctor) with a shellcheck CI job.
+- `send` and `session check` warn when Paperless-ngx 3.x stored the document as a
+  possible duplicate (`possible_duplicate_of`, exit 0); the contract test runs on
+  Paperless-ngx 2.20.5 and 3.5.1 (script default and workflow matrix).
+- README "Install from source on macOS" and `docs/guides/g2-test-checklist.md`.
 - v0.2 part A, Paperless-ngx: `wendeblatt-paperless` (HTTPS client on `ureq` and
   `rustls` with the platform verifier, per-server `ca_file`, no redirects, no
   insecure-certificate option, `http://` only with `allow_insecure_http`; streamed
@@ -146,11 +159,10 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   logged instead of failing the write (the file is already in place, and callers
   rolled back state that the disk had). `scan cancel` waits for a slow device.
 
-### Known limitations (v0.2)
-- Scanners are reached over plain `http://` only; `https://` scanner URLs exit 60.
-- Black-and-white profiles are scanned as 8-bit greyscale; `paper_size` is not
-  honoured yet (the ADF maximum region is used); no mDNS discovery; no log files.
-- Not tested on a real scanner.
+### Known limitations (v0.1; resolved in v0.2 part B except the last)
+- Scanners over plain `http://` only, B/W as greyscale, `paper_size` not honoured, no
+  mDNS discovery, no log files.
+- Not tested on a real scanner (gate G2).
 
 ### Changed
 - Platform narrowed to Apple Silicon only (CR-41, owner decision); no universal

@@ -1,6 +1,6 @@
 # Wendeblatt – Technical and Functional Specification
 
-**Version:** 1.7 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
+**Version:** 1.8 (v1.0 scope, revised after the concept review; v0.1 data contracts in Appendix A)
 **Status:** Accepted (gate G1, 2026-12-19)
 **Platform:** macOS 14 or later, Apple Silicon only (owner decision 2026-12-19)
 **License:** MIT (see [`LICENSE`](../LICENSE))
@@ -193,7 +193,8 @@ tracked in section 4.8.
   Commands**. Raycast is the reference launcher. Scripts locate the binary by
   probing a fixed list of absolute paths (`/opt/homebrew/bin/wendeblatt`,
   `/usr/local/bin/wendeblatt`; plus the app-bundle path if ADR 0006 packaging
-  ships the CLI there). No `PATH` lookup, no `eval`, no user-configurable binary
+  ships the CLI there; in v0.2 also `$HOME/.cargo/bin/wendeblatt` for a
+  `cargo install`). No `PATH` lookup, no `eval`, no user-configurable binary
   path (CR-30). Scripts never handle tokens.
 * **Must:** `pass2` and the other session commands find the active session
   without a typed ID (section 6.3), so a Script Command needs no arguments for
@@ -494,8 +495,10 @@ contract from v1.0.
 
 ```text
 wendeblatt [--json] [-v|--verbose] [--version] [--help]
-├── scanner discover                       list eSCL scanners found via mDNS
-├── scanner info <url-or-id>               show capabilities of a scanner
+├── scanner discover [--timeout <secs>]    list eSCL scanners found via mDNS
+├── scanner info <url-or-id|name> [--raw <dir>]   show capabilities; --raw stores sanitised eSCL XML
+├── scanner add <name> (--url <u> | --uuid <id>) [--prefer-http] [--accept-fingerprint <sha256>]
+├── scanner trust <name> [--accept-fingerprint <sha256>]   (re)pin the certificate of an https scanner
 ├── profile list | show <slug>
 ├── scan start --profile <slug>            pass 1 (or the only pass for simplex)
 │        [--scanner <url|id>] [--session <id>] [--detach] [--force] [--send [--server <name>]]
@@ -882,9 +885,10 @@ context: 10.3, ADR 0014.
 | 1.2 | 2026-12 | German draft translated to English: first complete specification, status "Draft (concept review pending)". Notation changed to $N_F$/$N_B$. |
 | 1.3 | 2026-12-19 | Revised after the concept review (CR-01 to CR-46), all recommendations accepted at gate G1. Added: session model and lifecycle, retention, exact mismatch alignment and AC-2 sequence, trailing-blank policy, eSCL end-of-pass semantics, Paperless API details, CLI tree and exit-code table, JSON `schema_version` rule, config/log locations, TLS and network context (local network and Tailscale), threat-model reference, PDF pipeline, i18n and accessibility, minimum macOS 14, Paperless-ngx 2.x. Scope reduced to the revised MoSCoW (socket, extension, history, retry queue, split, flatbed, consume folder, profile import/export deferred; URL scheme Should; local PDF export Must). Acceptance criteria rewritten and extended (AC-15 to AC-25). Roadmap aligned with `PLAN.md`. Blank-page marking promoted to Must so that AC-4 and the trailing-blank policy map to a Must. |
 | 1.4 | 2026-12-19 | v0.1 data contracts (Appendix A): session ID and manifest, state machines, locking, restart rules, `session resolve --no-back` (AC-17 reachable), trailing-blank scope, JSON shapes per v0.1 command, eSCL fallback without job info; one running pass per scanner instead of one active session (DR-03 to DR-10, DR-12). |
-| 1.5 | 2026-12-19 | v0.1 implementation notes: `WENDEBLATT_CONFIG` override, `-v` levels, empty config when the file is missing, `session purge` needs an explicit selector, `scan wait` exit codes, deferred commands exit 1; scanner transport is plain HTTP only until v0.2 (`https://` scanner URLs exit 60), B/W is requested as greyscale, `paper_size` is not yet honoured (ADR 0008 and 0009 implementation notes). |
+| 1.5 | 2026-12-19 | v0.1 implementation notes: `WENDEBLATT_CONFIG` override, `-v` levels, empty config when the file is missing, `session purge` needs an explicit selector, `scan wait` exit codes, deferred commands exit 1; scanner transport is plain HTTP only until v0.2 (`https://` scanner URLs exit 60), B/W is requested as greyscale, `paper_size` is not yet honoured (ADR 0008 and 0009 implementation notes; all three resolved in 1.8). |
 | 1.6 | 2026-12-19 | Code review fixes (CRV-01 to CRV-12): P6 restores the previous state and old pages are discarded only when the first new page is stored; lock order (session before scanner); `scan cancel` uses a cancel request file instead of signalling a PID; `export` writes `0600` and needs `--force` to overwrite; existing store directories are verified, not chmod'ed; default `max_pixels` 64 Mpx (ceiling 150 Mpx) with reduced-scale decoding; detached zero-page sessions are kept. |
 | 1.7 | 2026-12-19 | v0.2 part A (Paperless, secrets): API version 9, minimum Paperless-ngx 2.16.0 (DR-17 closed); `send --wait-timeout`; `--send` rules (simplex `scan start` or `scan pass2`, not with `--detach`; server and token checked before scanning); `session check` polls once; `doctor`; code 34 wording; JSON shapes A.10. |
+| 1.8 | 2026-12-20 | v0.2 part B (scanner side, launchers): mDNS discovery, `scanner discover|info|add|trust`, https scanners with SHA-256 certificate pinning (exit 31), client-side B/W threshold, honoured `paper_size`, manifest version 2, rotated log files, Raycast Script Commands (binary probe adds `~/.cargo/bin`), Paperless 3.x duplicate warning (`possible_duplicate_of`), contract test on 2.20.5 and 3.5.1; A.11. |
 
 ---
 
@@ -913,7 +917,7 @@ paths outside the session directory.
 
 ```json
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "id": "01jf5k8x3c9m2q7r4t6v8w0yzb",
   "created_at": "2026-12-19T20:15:00Z",
   "updated_at": "2026-12-19T20:17:42Z",
@@ -950,11 +954,11 @@ paths outside the session directory.
 
 | Field | Type | Meaning |
 | :--- | :--- | :--- |
-| `manifest_version` | integer | Currently `1`. A newer value is refused (exit 53 for a session, never silently migrated). |
+| `manifest_version` | integer | Currently `2` (v0.2: `options.paper_size`, `options.bw_threshold`). Version 1 is read and normalised with the defaults `adf-max` and `128`. A newer value is refused (exit 53 for a session, never silently migrated). |
 | `id` | string | Session ID (A.1); must equal the directory name. |
 | `created_at`, `updated_at` | string | `updated_at` changes on every write and is the TTL reference (6.4). |
 | `state` | string | Session state: `open`, `merged`, `uploaded`, `confirmed` (A.3). `purged` is never stored: the directory is gone. |
-| `options` | object | **Snapshot** of the profile values the session needs, so editing `config.toml` never changes a running or stored session. `mode` is `duplex` or `simplex`; `scanner` is the scanner key (`uuid:<lowercase uuid>` or `url:<normalised url>`) or `null`; `color_mode` is `color`, `greyscale` or `bw`; `blank_threshold` is the ink fraction (ADR 0011); `trailing_blank_back` is `ask`, `keep` or `drop`. |
+| `options` | object | **Snapshot** of the profile values the session needs, so editing `config.toml` never changes a running or stored session. `mode` is `duplex` or `simplex`; `scanner` is the scanner key (`uuid:<lowercase uuid>` or `url:<normalised url>`) or `null`; `color_mode` is `color`, `greyscale` or `bw`; `paper_size` is `adf-max`, `a4`, `letter` or `legal`; `bw_threshold` is 1 to 255; `blank_threshold` is the ink fraction (ADR 0011); `trailing_blank_back` is `ask`, `keep` or `drop`. |
 | `passes.pass1`, `passes.pass2` | object | Per-pass record. `pass2` is `null` for a simplex session. `state` is a pass state (A.3); `pages` lists the accepted pages in arrival order. |
 | `passes.*.pages[]` | object | `file` (name in `pass1/` or `pass2/`, `NNNN.jpg`, 1-based, four digits), `bytes`, `width_px`, `height_px`, `blank` (bool, or `null` if not analysed), `ink_fraction` (number or `null`), `user_rotation` (0, 90, 180 or 270, clockwise, added to the automatic 180° of 5.5), `deleted` (bool, user removed the page; labels stay stable, 4 FR-4). |
 | `alignment` | object | `state`: `pending` (duplex, pass 2 not complete), `not_needed` (simplex, or both passes complete with $N_F = N_B$), `unresolved` (both passes complete, $N_F \neq N_B$, nothing stored), `resolved` (5.3 set stored). `source`: `null`, `default-confirmed` or `user`. `missing_back` is $M$ and `unpaired_back` is $P$ as sorted sheet numbers; both `[]` unless `resolved`. |
@@ -1134,9 +1138,40 @@ All objects carry `schema_version` and `ok` like A.8.
 * `server list`: `{servers: [<server object>]}`.
 * `server set-token`: `{server, token: "stored"}`. `server remove`: `{removed, token_deleted, default_cleared}`.
 * `server test`: `{server, url, transport, reachable: true, authenticated: true, user, server_version, api_version}` (plus a tailnet note in the human output).
-* `send` and `session check`: `{session_id, server, task_id, state: "uploaded"|"confirmed", task_status: "PENDING"|"SUCCESS", document_id: int|null, purged: bool, waited: bool, pages, bytes}`.
+* `send` and `session check`: `{session_id, server, task_id, state: "uploaded"|"confirmed", task_status: "PENDING"|"SUCCESS", document_id: int|null, purged: bool, waited: bool, pages, bytes, possible_duplicate_of: [int]}` (the last field only when confirmed; Paperless-ngx 3.x duplicates, exit code 0).
   Errors 35, 36 and 37 carry `details: {session_id, state, task_id, duplicate_of?}`.
 * `scan start --send` and `scan pass2 --send`: the scan object plus `send: {...}` as above.
 * `doctor`: `{checks: [{id, status: "ok"|"warn"|"fail"|"skipped", message, hint?, transport?, trust?, discovery?}], summary: {ok, warn, fail, skipped}}`.
   With a failed check the error envelope carries `details: {checks, summary}` and the
   exit code of the first failed check.
+
+### A.11 v0.2 part B: scanners, certificates, B/W, paper size, logs
+
+* **Discovery:** `mdns-sd`, services `_uscan._tcp` (http) and `_uscans._tcp` (https). The
+  TXT keys `rs`, `UUID`, `ty`, `is`, `pdl`, `cs` give path, identity and capabilities.
+  A config scanner with a `uuid` is resolved by mDNS at scan time (3 s); if nothing
+  answers, the stored URL is used. The stored scheme is kept: there is no silent
+  change from https to http. `--prefer-http` on `scanner add --uuid` stores the
+  http endpoint on purpose.
+* **Trust on first use (https scanners):** the leaf certificate is pinned by SHA-256 in
+  `cert_sha256`; chain and host name are not evaluated (scanners use self-signed
+  certificates), the handshake signature still is. An https scanner without a pin, or
+  a changed certificate, ends with exit 31 before any request. `scanner add` and
+  `scanner trust` show the fingerprint; the user confirms with `y` on a TTY or
+  passes `--accept-fingerprint <sha256>`.
+* `scanner discover`: `{timeout_secs, scanners: [{name, key, uuid, url, transport, http_url, https_url, model, feeder, document_formats, color_spaces}]}`;
+  nothing found is exit 10 with a Local Network hint.
+* `scanner info`: `{scanner: {url, transport, key, discovery: "manual"|"mdns"|"mdns-fallback", uuid, model, feeder, adf_state, resolutions_dpi, color_modes, document_formats, max_region}}`.
+  `--raw <dir>` writes `capabilities.xml` and `status.xml` with serial numbers, UUIDs,
+  URIs, addresses and comments removed (`sanitize_trace`); a document that cannot be
+  sanitised is not written.
+* `scanner add` and `scanner trust`: `{scanner: {name, url, transport, uuid, cert_sha256, pinned, model}}` (`trust` adds `changed`).
+* **`bw`:** the scanner is asked for greyscale; Wendeblatt applies `bw_threshold`
+  (default 128, 1 to 255; lighter is white) when it builds the PDF, producing a
+  1-bit image. The page file in the session stays the scanner JPEG.
+* **`paper_size`:** `a4` (2480 x 3508), `letter` (2550 x 3300) and `legal` (2550 x 4200)
+  at 1/300 inch become the scan region, validated against the scanner capabilities;
+  `adf-max` sends no region.
+* **Logs:** `<log dir>/wendeblatt.log`, mode 0600, 1 MiB per file and four rotated
+  files; start, finish and failure lines with the command name and exit code only, never
+  paths of documents, titles, URLs or tokens (ADR 0011). `-v` also writes to stderr.

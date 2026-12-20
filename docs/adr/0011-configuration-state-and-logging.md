@@ -150,3 +150,14 @@ range shown in the example, defaults otherwise): `max_xml_bytes` (1048576),
   `0700`), TTL 24 hours, one refetch on a name miss; `server remove` deletes it.
 * Pasted web-UI URLs are reduced to the base URL (`/dashboard`, `/documents` ... and
   query or fragment are removed; a path before such a segment is kept as sub-path).
+
+## Implementation notes (v0.2 part B, 2026-12-20)
+* **Log files:** `wendeblatt.log` in the log directory (`config path`), written by a
+  rotating writer: 1 MiB per file, four rotated files, mode 0600, directory 0700
+  when created, symlinks are not followed, write errors are ignored (a log must never
+  fail a command). Lines are `tracing` events: command name at start and finish, exit
+  code and error code on failure. Document paths, titles, URLs, tokens and scanner
+  addresses are not logged at the default level. `-v` additionally writes to stderr.
+* **Profile keys:** `bw_threshold` (1 to 255, default 128) and the honoured `paper_size`.
+* **Scanner entries:** `cert_sha256` is written by `scanner add` and `scanner trust`
+  (comments and layout of the config file are preserved).

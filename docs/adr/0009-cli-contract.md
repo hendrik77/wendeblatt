@@ -141,3 +141,14 @@ doctor) without specifying them.
   exits 0 while the task is pending.
 * Exit 34 covers every rejection other than 401, 403 and the task outcomes, and an
   unusable response. `doctor` exits with the code of its first failed check.
+
+## Implementation notes (v0.2 part B, 2026-12-20)
+* New commands: `scanner discover [--timeout]`, `scanner info <target> [--raw dir]`,
+  `scanner add <name> (--url|--uuid)` and `scanner trust <name>` (exit 31 if the
+  certificate is not confirmed; `--accept-fingerprint` for scripts). JSON shapes are
+  in spec A.11.
+* `send` and `session check` add `possible_duplicate_of` and a non-fatal warning
+  for Paperless-ngx 3.x duplicates (ADR 0010); exit code 0.
+* Local Network hint: discovery that finds nothing exits with 10 and explains the
+  macOS permission. `doctor` gained a `discovery` check.
+* Manifest version 2 (spec A.2); version 1 sessions are still read.

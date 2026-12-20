@@ -149,3 +149,24 @@ changes a decision above.
 * **Requiring HTTPS for scanners:** most devices offer only HTTP.
 * **Client-side PDF or PNG from the device:** inconsistent support; JPEG is the
   common case and enables passthrough ([ADR 0007](0007-pdf-assembly-and-image-pipeline.md)).
+
+## Implementation notes (v0.2 part B, 2026-12-20)
+These replace the v0.1 notes on transport, B/W and `paper_size`.
+
+* **Transport:** `https://` scanners work through `rustls` (ring provider) with a custom
+  verifier that accepts exactly the pinned SHA-256 of the leaf certificate (decision 3,
+  trust on first use); the handshake signature is still verified. It is installed in
+  `ureq` through a connector. No pin or a different certificate is exit 31 before any
+  request. Redirects are still never followed.
+* **Discovery:** `mdns-sd` (no async runtime; licence Apache-2.0 or MIT). A UUID pin in
+  the config is resolved at scan time with a 3 s wait and falls back to the stored URL;
+  the stored scheme is kept, so there is no downgrade to http.
+* **B/W:** the scanner delivers greyscale; the threshold (`bw_threshold`, default 128)
+  is applied while the PDF is built, producing a 1-bit Flate image. The page file stays
+  the scanner JPEG.
+* **`paper_size`:** `a4`, `letter` and `legal` become a region in 1/300 inch (A4
+  2480 x 3508) that is validated against the capabilities; `adf-max` sends no region.
+  Manifest version 2 carries `paper_size` and `bw_threshold`. Whether the region
+  is centred correctly on the ET-3750 ADF is a G2 item.
+* **Trace recording:** `scanner info --raw <dir>` writes sanitised capabilities and
+  status XML for Phase 0.

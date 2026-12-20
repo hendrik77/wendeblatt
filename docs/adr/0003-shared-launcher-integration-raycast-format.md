@@ -76,3 +76,14 @@ requirement. Tinycast is a young single-maintainer project (CR-17).
 * **TypeScript extension in v1.0:** adds a Node supply chain and Tinycast risk for
   little gain over Script Commands.
 * **User-configurable binary path in scripts:** a path-hijack vector (CR-30).
+
+## Implementation notes (v0.2 part B, 2026-12-20)
+`integrations/raycast/scripts/` holds seven scripts (scan fronts, scan backs, status,
+cancel, export PDF, send to Paperless, doctor) with `@raycast.schemaVersion 1`
+metadata and package name "Wendeblatt". The binary is probed at
+`/opt/homebrew/bin`, `/usr/local/bin` and `$HOME/.cargo/bin` (the last for a
+`cargo install`); no `PATH` lookup, no `eval`, no jq. Notifications use
+`osascript` with the text passed as an argument, never spliced into the script. CI runs
+shellcheck. Tinycast: not yet tested (G2). A TypeScript extension stays deferred
+(ADR 0012); if it is built later it can live in this repository, because Raycast
+publishing needs only a subdirectory.

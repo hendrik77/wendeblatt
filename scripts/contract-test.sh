@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Contract test against a real Paperless-ngx (ADR 0013): starts paperless + redis with
 # docker compose, creates a token, uploads a generated PDF and polls the task.
-# Usage: scripts/contract-test.sh [paperless-version]   (default 2.20.5)
+# Usage: scripts/contract-test.sh [paperless-version]   (default: 2.20.5 and 3.5.1, one after the other)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PAPERLESS_VERSION="${1:-2.20.5}"
 export PAPERLESS_PORT="${PAPERLESS_PORT:-8010}"
+run_one() {
+export PAPERLESS_VERSION="$1"
 compose=(docker compose -p wendeblatt-contract -f scripts/contract/compose.yml)
 cleanup() { "${compose[@]}" down -v >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -20,3 +21,14 @@ done
 [ -n "$token" ] || { echo "Paperless did not come up" >&2; "${compose[@]}" logs --tail 40 paperless >&2; exit 1; }
 export PAPERLESS_CONTRACT_URL="$base" PAPERLESS_CONTRACT_TOKEN="$token"
 cargo test -p wendeblatt-paperless --test contract -- --ignored --nocapture
+}
+
+if [ $# -gt 0 ]; then
+  versions=("$1")
+else
+  versions=(2.20.5 3.5.1)
+fi
+for v in "${versions[@]}"; do
+  echo "== Paperless-ngx $v =="
+  (run_one "$v")
+done

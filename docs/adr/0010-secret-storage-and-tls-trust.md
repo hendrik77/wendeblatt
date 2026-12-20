@@ -97,7 +97,17 @@ The earlier value 5 would be rejected by 3.x. **Decision: pin `version=9`**, min
 server 2.16.0. `docs/api.md` states that v10 redesigns the task endpoint and that v9
 keeps serving the legacy list "until support for v9 is dropped" (deprecation policy:
 at least one year after a new version). Moving to 10 is a later, separate change.
-Verified on a real server: Paperless-ngx 2.20.5 (ADR 0013). Not yet run: a 3.x image.
+Verified on real servers: Paperless-ngx 2.20.5 and 3.5.1 (ADR 0013). The target server
+of the owner runs 3.5.1; it reports API version 10 and accepts `version=9`.
+
+**Duplicates differ by release.** 2.x and 3.x with `CONSUMER_DELETE_DUPLICATES` fail the
+task and name the existing document (exit 36). 3.x by default stores the duplicate as a
+new document. There the task answer carries no warning, but `GET /api/documents/<id>/`
+lists `duplicate_documents` (same checksum). After a successful task `send` and
+`session check` make one best-effort lookup (`?fields=id,duplicate_documents`; any
+error is ignored) and report `possible_duplicate_of` (JSON array, empty if none) plus a
+non-fatal human warning "Paperless reports this document may be a duplicate of #N".
+Exit code stays 0.
 
 ### Other decisions
 * TLS provider: `rustls` with the **ring** provider (`ureq` features

@@ -109,6 +109,8 @@ pub struct Script {
     pub task: TaskBehavior,
     /// Taxonomy.
     pub taxonomy: TaxonomyScript,
+    /// Documents a 3.x server lists as `duplicate_documents` of any document.
+    pub duplicate_documents: Vec<u64>,
 }
 
 impl Script {
@@ -122,6 +124,7 @@ impl Script {
             upload: UploadBehavior::Accept,
             task: TaskBehavior::Success { document_id: 42 },
             taxonomy: TaxonomyScript::default(),
+            duplicate_documents: Vec::new(),
         }
     }
 }
@@ -498,6 +501,23 @@ fn route(req: &Request, shared: &Shared, tls: bool) -> Option<Vec<u8>> {
         )),
         ("POST", "/api/documents/post_document/") => upload(&script, shared, &headers),
         ("GET", "/api/tasks/") => Some(task(&script, shared, query, &headers)),
+        ("GET", p) if p.starts_with("/api/documents/") && p.len() > "/api/documents/".len() => {
+            let id: u64 = p
+                .trim_start_matches("/api/documents/")
+                .trim_end_matches('/')
+                .parse()
+                .unwrap_or(0);
+            let dups: Vec<Value> = script
+                .duplicate_documents
+                .iter()
+                .map(|d| json!({"id": d, "title": "Mock document", "deleted_at": null}))
+                .collect();
+            Some(http_response(
+                200,
+                &headers,
+                &json!({"id": id, "duplicate_documents": dups}).to_string(),
+            ))
+        }
         ("GET", p) if p.starts_with("/api/") => {
             Some(taxonomy(&script, req, p, query, tls, &headers))
         }

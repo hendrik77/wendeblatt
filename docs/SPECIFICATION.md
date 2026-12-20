@@ -453,7 +453,12 @@ secrets), CR-13.
   string `result`) is what the client parses; a duplicate is a `FAILURE` whose result
   mentions "duplicate" or a non-empty `duplicate_documents`. Paperless 3.x consumes a
   duplicate with a warning unless `CONSUMER_DELETE_DUPLICATES` is set, so exit 36
-  appears only where the server rejects duplicates.
+  appears only where the server rejects duplicates (verified: 2.20.5 rejects, 3.5.1
+  does not). On success, `send` and `session check` look up the document once
+  (`GET /api/documents/<id>/?fields=id,duplicate_documents`, best effort) and add
+  `possible_duplicate_of: [ids]` to the JSON (empty list if none) and a warning line
+  "Paperless reports this document may be a duplicate of #N" to the human output; the
+  exit code stays 0.
 * **Connection test:** `GET /api/ui_settings/` (readable by every account).
 * **Wait:** `send --wait-timeout <secs>` (1 to 3600, default 120; conflicts with
   `--no-wait`) bounds the polling; on timeout the session stays `uploaded` (exit 37).
@@ -858,7 +863,7 @@ context: 10.3, ADR 0014.
   it; `scan cancel` waits up to 100 s otherwise, CRV-12).
 * Paperless-ngx: **done** (v0.2 part A): API version 9, minimum 2.16.0, task schema
   checked against the sources and the contract test on 2.20.5 (ADR 0010, ADR 0013).
-  Still open: a run against a 3.x image.
+  Also run against 3.5.1 (API 10 reported, `version=9` accepted).
 * macOS: Local Network prompt attribution from Terminal, Raycast, Tinycast and the
   GUI; whether it applies to tailnet addresses; Keychain access from signed and
   unsigned CLI; whether CLI and GUI can share a Keychain item without a second

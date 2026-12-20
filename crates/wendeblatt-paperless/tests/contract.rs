@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use wendeblatt_core::Secret;
 use wendeblatt_core::config::ServerConfig;
-use wendeblatt_paperless::{ClientOptions, PaperlessClient, PollOptions, UploadMeta};
+use wendeblatt_paperless::{ClientOptions, PaperlessClient, PollOptions, TaskDone, UploadMeta};
 
 fn minimal_pdf(marker: &str) -> Vec<u8> {
     // A one-page PDF with text, unique per run so it is never a duplicate.
@@ -101,4 +101,11 @@ fn upload_and_task_against_a_real_paperless() {
         },
     );
     println!("second upload: {outcome:?}");
+    if let Ok(TaskDone {
+        document_id: Some(id),
+    }) = &outcome
+    {
+        // 3.x: the stored duplicate lists the original; 2.x never gets here.
+        println!("duplicates of {id}: {:?}", client.duplicates_of(*id));
+    }
 }

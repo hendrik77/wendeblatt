@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       paperless_version:
-        description: Paperless-ngx image tag
-        default: "2.20.5"
+        description: Paperless-ngx image tag (empty runs the matrix 2.20.5 and 3.5.1)
+        default: ""
   schedule:
     - cron: "17 4 * * 1"
 
@@ -15,6 +15,10 @@ permissions:
 
 jobs:
   contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        paperless: ["2.20.5", "3.5.1"]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -24,4 +28,4 @@ jobs:
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - name: Contract test
-        run: scripts/contract-test.sh "${{ inputs.paperless_version || '2.20.5' }}"
+        run: scripts/contract-test.sh "${{ inputs.paperless_version || matrix.paperless }}"

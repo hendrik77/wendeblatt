@@ -469,6 +469,27 @@ fn ac20_a_duplicate_is_exit_36() {
 }
 
 #[test]
+fn a_3x_duplicate_is_a_non_fatal_warning() {
+    let mut script = PScript::new(TOKEN);
+    script.duplicate_documents = vec![7, 9];
+    let px = Px::with(script);
+    px.scan();
+    let (code, v) = px.json(&["send"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["state"], "confirmed");
+    assert_eq!(v["possible_duplicate_of"], serde_json::json!([7, 9]));
+}
+
+#[test]
+fn no_duplicates_gives_an_empty_list() {
+    let px = Px::with(PScript::new(TOKEN));
+    px.scan();
+    let (code, v) = px.json(&["send"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["possible_duplicate_of"], serde_json::json!([]));
+}
+
+#[test]
 fn ac20_a_slow_task_times_out_with_exit_37_and_stays_uploaded() {
     let mut script = PScript::new(TOKEN);
     script.task = TaskBehavior::Pending;

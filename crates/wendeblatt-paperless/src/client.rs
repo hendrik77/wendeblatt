@@ -428,6 +428,31 @@ impl PaperlessClient {
         Ok(parse_task_response(&json))
     }
 
+    /// Asks which other documents share the content of `document_id`.
+    ///
+    /// Paperless-ngx 3.x lists them as `duplicate_documents` on the document; 2.x has no such
+    /// field and rejects duplicates in the task instead. This is a courtesy lookup: any error
+    /// or an unexpected answer yields an empty list, never a failure of the upload.
+    pub fn duplicates_of(&self, document_id: u64) -> Vec<u64> {
+        let Ok(reply) = self.get(&format!(
+            "documents/{document_id}/?fields=id,duplicate_documents"
+        )) else {
+            return Vec::new();
+        };
+        let Ok(json) = serde_json::from_slice::<Value>(&reply.body) else {
+            return Vec::new();
+        };
+        json.get("duplicate_documents")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|d| d.get("id").and_then(Value::as_u64))
+                    .filter(|id| *id != document_id)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Polls a task with exponential backoff until it ends or `poll.timeout` passes.
     ///
     /// # Errors

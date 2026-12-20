@@ -199,6 +199,7 @@ fn upload_filename() -> String {
 }
 
 /// Uploads one session. See the module documentation for the order of events.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn send_session(app: &App, id: &SessionId, req: &SendRequest) -> CliResult<SendOutcome> {
     let mut guard = app.store.open_locked(id, now())?;
     // 1. Page order: exit 20 / 21 / 53 before any network or Keychain access.
@@ -288,26 +289,45 @@ pub(crate) fn send_session(app: &App, id: &SessionId, req: &SendRequest) -> CliR
     match client.wait_for_task(&task_id, &poll) {
         Ok(done) => {
             confirm_and_purge(guard)?;
+            let duplicates = done
+                .document_id
+                .map(|d| client.duplicates_of(d))
+                .unwrap_or_default();
             merge(
                 &mut json,
                 json!({
                     "state": "confirmed", "waited": true, "task_status": "SUCCESS",
                     "document_id": done.document_id, "purged": true,
+                    "possible_duplicate_of": duplicates,
                 }),
             );
             Ok(SendOutcome {
                 human: format!(
-                    "Paperless stored the document{} on {}. The local session was removed.",
+                    "Paperless stored the document{} on {}. The local session was removed.{}",
                     done.document_id
                         .map(|d| format!(" (document #{d})"))
                         .unwrap_or_default(),
-                    server.name
+                    server.name,
+                    duplicate_warning(&duplicates)
                 ),
                 json,
             })
         }
         Err(e) => Err(fail_after_upload(&mut guard, id, &task_id, e)),
     }
+}
+
+/// The non-fatal warning of Paperless-ngx 3.x, which stores duplicates as new documents.
+fn duplicate_warning(duplicates: &[u64]) -> String {
+    if duplicates.is_empty() {
+        return String::new();
+    }
+    let list = duplicates
+        .iter()
+        .map(|d| format!("#{d}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("\nWarning: Paperless reports this document may be a duplicate of {list}.")
 }
 
 fn merged_tags(profile: Option<&ProfileConfig>, given: &[u64]) -> Vec<u64> {
@@ -408,6 +428,9 @@ pub(crate) fn check(app: &App, opt: &SessionOpt) -> CliResult<()> {
     match state {
         TaskState::Success { document_id } => {
             confirm_and_purge(guard)?;
+            let duplicates = document_id
+                .map(|d| client.duplicates_of(d))
+                .unwrap_or_default();
             app.out.success(
                 json!({
                     "session_id": id.to_string(),
@@ -417,12 +440,14 @@ pub(crate) fn check(app: &App, opt: &SessionOpt) -> CliResult<()> {
                     "task_status": "SUCCESS",
                     "document_id": document_id,
                     "purged": true,
+                    "possible_duplicate_of": duplicates,
                 }),
                 &format!(
-                    "Paperless stored the document{}. The local session was removed.",
+                    "Paperless stored the document{}. The local session was removed.{}",
                     document_id
                         .map(|d| format!(" (document #{d})"))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    duplicate_warning(&duplicates)
                 ),
             );
             Ok(())

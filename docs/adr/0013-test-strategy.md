@@ -72,5 +72,11 @@ hardware is needed for traces and paper-path behaviour.
   task `SUCCESS` with a document ID, second upload reported as duplicate
   (`Duplicate { of: Some(1) }`, exit 36). The test found one real bug: an empty upload
   file name is rejected with HTTP 400 ("not a file"); the client now falls back to
-  `document.pdf`. Not tested: Paperless-ngx 3.x, TLS against a real server.
+  `document.pdf`. Not tested: TLS against a real server.
+* **Result (2026-12-20):** Paperless-ngx **3.5.1**: `X-Api-Version` 10 reported, our
+  pinned `version=9` accepted, upload, task `SUCCESS`, document 1. The second upload of
+  the same bytes was **not** rejected: 3.x consumed it as document 2 (it rejects
+  duplicates only with `CONSUMER_DELETE_DUPLICATES`), so exit 36 is not reachable there
+  and the contract test accepts both outcomes. `scripts/contract-test.sh` without an
+  argument and `contract.yml` (matrix) now run 2.20.5 and 3.5.1.
 * The sandbox has no IPv6, so the compose file sets `PAPERLESS_BIND_ADDR=0.0.0.0`.

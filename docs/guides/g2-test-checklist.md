@@ -24,12 +24,17 @@ traces (they are sanitised by `--raw`; look through them anyway before sharing).
 
 ## Acceptance criteria on hardware
 
-- [ ] **AC-1** Simplex: 3 sheets, one pass, `export`; 3 pages in order.
-- [ ] **AC-2** Duplex: 5 sheets, pass 1, flip, pass 2, `export`; 10 pages, fronts and
-      backs interleaved correctly.
-- [ ] **AC-3** Mismatch: remove one back page; `export` reports it (exit 20) and
-      `session resolve` works.
-- [ ] **AC-4** Colour modes: one document each in `color`, `greyscale` and `bw`.
+- [ ] Simplex: 3 sheets, one pass, `export`; 3 pages in order.
+- [ ] **AC-1** Duplex: 5 sheets (fronts 1,3,5,7,9, backs 2,4,6,8,10), pass 1, flip,
+      pass 2, `export`; exactly 10 pages in order 1..10.
+- [ ] **AC-2** Mismatch: 5 fronts, 4 backs (hold back one sheet in pass 2); `export`
+      is blocked (exit 20); `session resolve --accept-default` gives the defined 9-page
+      order.
+- [ ] **AC-3** Cancel or jam during pass 2: all 5 fronts are kept (exit 15 or 12);
+      `scan pass2` again completes the document without loss.
+- [ ] **AC-4** Blank page: put one empty sheet side in the stack; it is marked, not
+      deleted; `session resolve --trailing-blank drop` removes a trailing blank back.
+- [ ] Colour modes: one document each in `color`, `greyscale` and `bw`.
       For `bw` try `bw_threshold` 100, 128 and 160; pick a value that keeps thin text.
 - [ ] Paper size: with `paper_size = "a4"` the page is complete (not cropped, not shifted
       to one side) in the ADF; repeat with `adf-max` and, if you have it, `letter`.
